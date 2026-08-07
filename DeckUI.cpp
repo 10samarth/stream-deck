@@ -30,7 +30,6 @@ constexpr uint16_t rgb565(uint8_t r, uint8_t g, uint8_t b) {
 }
 
 constexpr uint16_t SCREEN_BG = rgb565(15, 15, 17);
-constexpr uint16_t HEADER_BG = rgb565(25, 25, 28);
 constexpr uint16_t BORDER_COLOR = rgb565(80, 80, 85);
 
 constexpr uint16_t FIREFOX_BG = rgb565(43, 11, 63);
@@ -54,14 +53,15 @@ struct DeckButton {
 };
 
 constexpr DeckButton BUTTON_LAYOUT[] = {
-  {5, 35, 152, 97},
-  {163, 35, 152, 97},
-  {5, 138, 152, 97},
-  {163, 138, 152, 97}
+  {5, 5, 152, 112},
+  {163, 5, 152, 112},
+  {5, 123, 152, 112},
+  {163, 123, 152, 112}
 };
 
 constexpr uint8_t BUTTON_COUNT = 4;
 constexpr uint8_t PAGE_COUNT = 4;
+constexpr int16_t SWIPE_MIN_DISTANCE = 60;
 
 constexpr ActionId PAGE_ACTIONS[PAGE_COUNT][BUTTON_COUNT] = {
   {ACTION_FIREFOX, ACTION_CHATGPT, ACTION_VSCODE, ACTION_GITHUB_DESKTOP},
@@ -71,6 +71,11 @@ constexpr ActionId PAGE_ACTIONS[PAGE_COUNT][BUTTON_COUNT] = {
 };
 
 uint8_t currentPage = 0;
+bool touchActive = false;
+bool swipeHandled = false;
+bool swipeEnabled = false;
+int16_t touchStartX = 0;
+int16_t touchStartY = 0;
 
 void drawIconCentered(
   const DeckButton& button,
@@ -159,57 +164,6 @@ void drawSettingsIcon(const DeckButton& button) {
   display.fillCircle(centerX - 2, centerY + 20, 6, ILI9341_WHITE);
 }
 
-void drawHeader() {
-  display.fillRect(
-    0,
-    0,
-    DeckConfig::SCREEN_WIDTH,
-    DeckConfig::HEADER_HEIGHT,
-    HEADER_BG
-  );
-  display.drawFastHLine(
-    0,
-    DeckConfig::HEADER_HEIGHT - 1,
-    DeckConfig::SCREEN_WIDTH,
-    BORDER_COLOR
-  );
-
-  display.setTextColor(ILI9341_WHITE);
-  display.setTextSize(2);
-  display.setTextWrap(false);
-
-  display.setCursor(10, 7);
-  display.print('<');
-  display.setCursor(298, 7);
-  display.print('>');
-
-  char title[24];
-  snprintf(
-    title,
-    sizeof(title),
-    "MAC DECK %u/%u",
-    currentPage + 1,
-    PAGE_COUNT
-  );
-
-  int16_t boundsX;
-  int16_t boundsY;
-  uint16_t textWidth;
-  uint16_t textHeight;
-
-  display.getTextBounds(
-    title,
-    0,
-    0,
-    &boundsX,
-    &boundsY,
-    &textWidth,
-    &textHeight
-  );
-  display.setCursor((DeckConfig::SCREEN_WIDTH - textWidth) / 2, 7);
-  display.print(title);
-}
-
 void drawButton(uint8_t index) {
   const DeckButton& button = BUTTON_LAYOUT[index];
   const ActionId action = PAGE_ACTIONS[currentPage][index];
@@ -295,7 +249,6 @@ void drawButton(uint8_t index) {
 
 void drawPage() {
   // Buttons overwrite the previous page directly to minimize page-switch flicker.
-  drawHeader();
   for (uint8_t i = 0; i < BUTTON_COUNT; i++) {
     drawButton(i);
   }
@@ -318,33 +271,10 @@ void previousPage() {
   drawPage();
 }
 
-}  // namespace
-
-namespace DeckUI {
-
-void drawInitialScreen() {
-  display.fillScreen(SCREEN_BG);
-  drawPage();
-}
-
-void showTouchUnavailable() {
-  display.fillRect(
-    0,
-    0,
-    DeckConfig::SCREEN_WIDTH,
-    DeckConfig::SCREEN_HEIGHT,
-    SCREEN_BG
-  );
-  display.setTextSize(2);
-  display.setTextColor(ILI9341_RED);
-  display.setCursor(55, 105);
-  display.print("Touch not found");
-}
-
-void handleTouch(int16_t touchX, int16_t touchY) {
+void handleTap(int16_t touchX, int16_t touchY) {
   if (SettingsApp::isOpen()) {
     if (SettingsApp::handleTouch(touchX, touchY)) {
-      drawInitialScreen();
+      DeckUI::drawInitialScreen();
     }
     return;
   }
@@ -353,16 +283,7 @@ void handleTouch(int16_t touchX, int16_t touchY) {
     if (PomodoroApp::handleTouch(touchX, touchY)) {
       // A full-screen app leaves pixels in the gaps around deck buttons.
       // Clear once on exit; normal page changes still redraw without clearing.
-      drawInitialScreen();
-    }
-    return;
-  }
-
-  if (touchY < DeckConfig::HEADER_HEIGHT) {
-    if (touchX < 60) {
-      previousPage();
-    } else if (touchX > 260) {
-      nextPage();
+      DeckUI::drawInitialScreen();
     }
     return;
   }
@@ -388,6 +309,79 @@ void handleTouch(int16_t touchX, int16_t touchY) {
       return;
     }
   }
+}
+
+}  // namespace
+
+namespace DeckUI {
+
+void drawInitialScreen() {
+  display.fillScreen(SCREEN_BG);
+  drawPage();
+}
+
+void showTouchUnavailable() {
+  display.fillRect(
+    0,
+    0,
+    DeckConfig::SCREEN_WIDTH,
+    DeckConfig::SCREEN_HEIGHT,
+    SCREEN_BG
+  );
+  display.setTextSize(2);
+  display.setTextColor(ILI9341_RED);
+  display.setCursor(55, 105);
+  display.print("Touch not found");
+}
+
+void beginTouch(int16_t touchX, int16_t touchY) {
+  touchActive = true;
+  swipeHandled = false;
+  swipeEnabled = !SettingsApp::isOpen() && !PomodoroApp::isOpen();
+  touchStartX = touchX;
+  touchStartY = touchY;
+}
+
+void updateTouch(int16_t touchX, int16_t touchY) {
+  if (!touchActive) {
+    beginTouch(touchX, touchY);
+    return;
+  }
+
+  if (!swipeEnabled || swipeHandled) {
+    return;
+  }
+
+  const int16_t deltaX = touchX - touchStartX;
+  const int16_t deltaY = touchY - touchStartY;
+  const int16_t horizontalDistance = deltaX < 0 ? -deltaX : deltaX;
+  const int16_t verticalDistance = deltaY < 0 ? -deltaY : deltaY;
+
+  if (
+    horizontalDistance < SWIPE_MIN_DISTANCE ||
+    horizontalDistance <= verticalDistance
+  ) {
+    return;
+  }
+
+  swipeHandled = true;
+  if (deltaX < 0) {
+    nextPage();
+  } else {
+    previousPage();
+  }
+}
+
+void endTouch() {
+  if (!touchActive) {
+    return;
+  }
+
+  if (!swipeHandled) {
+    handleTap(touchStartX, touchStartY);
+  }
+
+  touchActive = false;
 }
 
 void update() {

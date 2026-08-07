@@ -28,7 +28,7 @@ board pin assignments are centralized in `DeckConfig.h`.
 - Adjust backlight brightness and automatic dim/screen-off behavior on-device
 - Enable an always-on display mode when automatic dimming is not wanted
 - Wake instantly on touch without accidentally triggering a deck action
-- Navigate between pages with the `<` and `>` controls in the header
+- Navigate between pages with horizontal swipes
 - Render RGB565 icons from generated, flash-resident bitmap data
 
 ## Software requirements
@@ -61,9 +61,10 @@ If the touch controller is not detected, the display shows `Touch not found`.
 
 ## Using the deck
 
-Tap a button once to run its action. Touches remain locked until release, so a
-single physical press cannot trigger an action repeatedly. Use the arrows in
-the header to wrap through all three pages.
+Tap a button once to run its action. A tap is committed on release so the deck
+can distinguish it from a swipe, and a single physical touch cannot trigger an
+action repeatedly. Swipe left for the next page or right for the previous page;
+the pages wrap in both directions.
 
 The Pomodoro screen has four controls:
 

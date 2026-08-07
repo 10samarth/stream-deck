@@ -6,7 +6,9 @@ namespace DeckUI {
 
 void drawInitialScreen();
 void showTouchUnavailable();
-void handleTouch(int16_t touchX, int16_t touchY);
+void beginTouch(int16_t touchX, int16_t touchY);
+void updateTouch(int16_t touchX, int16_t touchY);
+void endTouch();
 void update();
 
 }  // namespace DeckUI

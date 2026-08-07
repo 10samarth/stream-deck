@@ -22,6 +22,5 @@ constexpr uint8_t TOUCH_ADDRESS = 0x38;
 // Display geometry
 constexpr int SCREEN_WIDTH = 320;
 constexpr int SCREEN_HEIGHT = 240;
-constexpr int HEADER_HEIGHT = 30;
 
 }  // namespace DeckConfig

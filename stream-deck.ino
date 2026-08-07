@@ -52,21 +52,28 @@ void loop() {
     return;
   }
 
-  static bool touchLocked = false;
+  static bool touchActive = false;
+  static bool wakeTouch = false;
   int16_t touchX;
   int16_t touchY;
   const bool touched = TouchController::read(touchX, touchY);
 
   if (touched) {
-    // Trigger only once per physical touch.
-    if (!touchLocked) {
-      touchLocked = true;
-      if (!DisplayPower::wakeFromTouch()) {
-        DeckUI::handleTouch(touchX, touchY);
+    if (!touchActive) {
+      touchActive = true;
+      wakeTouch = DisplayPower::wakeFromTouch();
+      if (!wakeTouch) {
+        DeckUI::beginTouch(touchX, touchY);
       }
+    } else if (!wakeTouch) {
+      DeckUI::updateTouch(touchX, touchY);
     }
-  } else {
-    touchLocked = false;
+  } else if (touchActive) {
+    if (!wakeTouch) {
+      DeckUI::endTouch();
+    }
+    touchActive = false;
+    wakeTouch = false;
   }
 
   delay(1);
