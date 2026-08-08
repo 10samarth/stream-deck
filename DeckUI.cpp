@@ -288,9 +288,7 @@ void previousPage() {
 
 void handleTap(int16_t touchX, int16_t touchY) {
   if (DashboardApp::isOpen()) {
-    if (DashboardApp::handleTouch(touchX, touchY)) {
-      DeckUI::drawInitialScreen();
-    }
+    DashboardApp::handleTouch(touchX, touchY);
     return;
   }
 
@@ -382,6 +380,19 @@ void updateTouch(int16_t touchX, int16_t touchY) {
   const int16_t deltaY = touchY - touchStartY;
   const int16_t horizontalDistance = deltaX < 0 ? -deltaX : deltaX;
   const int16_t verticalDistance = deltaY < 0 ? -deltaY : deltaY;
+
+  if (
+    DashboardApp::isOpen() &&
+    verticalDistance >= SWIPE_MIN_DISTANCE &&
+    verticalDistance > horizontalDistance
+  ) {
+    swipeHandled = true;
+    if (deltaY > 0) {
+      DashboardApp::close();
+      DeckUI::drawInitialScreen();
+    }
+    return;
+  }
 
   if (
     horizontalDistance < SWIPE_MIN_DISTANCE ||

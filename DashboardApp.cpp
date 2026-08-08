@@ -9,7 +9,6 @@
 #include "DeckConfig.h"
 #include "Hardware.h"
 #include "LiveData.h"
-#include "PomodoroApp.h"
 
 namespace {
 
@@ -22,11 +21,9 @@ constexpr uint16_t rgb565(uint8_t r, uint8_t g, uint8_t b) {
 }
 
 constexpr uint16_t BG = rgb565(11, 12, 16);
-constexpr uint16_t HEADER_BG = rgb565(22, 24, 30);
 constexpr uint16_t SYSTEM_BG = rgb565(10, 18, 28);
 constexpr uint16_t VOLUME_BG = rgb565(20, 14, 31);
 constexpr uint16_t WEATHER_BG = rgb565(12, 31, 48);
-constexpr uint16_t TIMER_BG = rgb565(27, 15, 19);
 constexpr uint16_t PANEL_BG = rgb565(27, 30, 37);
 constexpr uint16_t TEXT_PRIMARY = rgb565(244, 245, 247);
 constexpr uint16_t TEXT_MUTED = rgb565(145, 151, 161);
@@ -40,28 +37,50 @@ constexpr uint16_t ORANGE = rgb565(245, 137, 58);
 constexpr uint16_t RED = rgb565(239, 80, 91);
 constexpr uint16_t CLOUD = rgb565(219, 228, 237);
 constexpr uint16_t RAIN = rgb565(82, 177, 247);
+constexpr uint16_t CLOCK_CASE = rgb565(48, 50, 48);
+constexpr uint16_t CLOCK_CASE_EDGE = rgb565(105, 109, 103);
+constexpr uint16_t CLOCK_LCD = rgb565(172, 184, 137);
+constexpr uint16_t CLOCK_LCD_DARK = rgb565(42, 51, 37);
+constexpr uint16_t CLOCK_LCD_GHOST = rgb565(164, 176, 131);
+constexpr uint16_t CLOCK_LABEL = rgb565(205, 208, 201);
 
-constexpr int16_t HEADER_HEIGHT = 31;
-constexpr int16_t CONTENT_BOTTOM = 227;
 constexpr int16_t CONTROL_Y = 186;
 constexpr int16_t CONTROL_HEIGHT = 38;
 
 constexpr uint32_t GAUGE_FRAME_MS = 45;
-constexpr uint32_t WEATHER_FRAME_MS = 140;
+constexpr uint32_t WEATHER_FRAME_MS = 80;
 constexpr uint8_t HISTORY_SIZE = 50;
+
+constexpr int16_t WEATHER_CANVAS_X = 113;
+constexpr int16_t WEATHER_CANVAS_Y = 34;
+constexpr int16_t WEATHER_CANVAS_WIDTH = 199;
+constexpr int16_t WEATHER_CANVAS_HEIGHT = 129;
+
+class FixedCanvas16 : public GFXcanvas16 {
+ public:
+  FixedCanvas16(uint16_t width, uint16_t height, uint16_t* storage)
+    : GFXcanvas16(width, height, false) {
+    buffer = storage;
+  }
+};
+
+uint16_t weatherPixels[WEATHER_CANVAS_WIDTH * WEATHER_CANVAS_HEIGHT];
+FixedCanvas16 weatherCanvas(
+  WEATHER_CANVAS_WIDTH,
+  WEATHER_CANVAS_HEIGHT,
+  weatherPixels
+);
 
 enum class WidgetPage : uint8_t {
   CLOCK,
   SYSTEM,
   VOLUME,
   WEATHER,
-  TIMER,
   COUNT
 };
 
 bool visible = false;
 WidgetPage currentPage = WidgetPage::CLOCK;
-bool lastConnectionState = false;
 
 uint16_t cpuHistory[HISTORY_SIZE] = {};
 uint16_t ramHistory[HISTORY_SIZE] = {};
@@ -81,36 +100,21 @@ uint8_t animatedVolume = 0;
 bool volumeMuted = false;
 bool volumeValid = false;
 bool volumeNeedsStaticDraw = true;
+bool volumeGaugeDirty = true;
 
 uint32_t lastWeatherVersion = 0;
 LiveData::Snapshot weatherState = {};
 bool weatherNeedsStaticDraw = true;
-uint8_t weatherFrame = 0;
+uint16_t weatherFrame = 0;
 
 bool clockNeedsStaticDraw = true;
 bool lastClockValid = false;
 uint8_t lastClockSecond = 255;
 
-bool timerNeedsStaticDraw = true;
-uint32_t lastTimerSeconds = UINT32_MAX;
-bool lastTimerRunning = false;
-
 uint32_t lastGaugeFrameMs = 0;
 uint32_t lastWeatherFrameMs = 0;
 uint32_t lastGraphPulseMs = 0;
 bool graphPulseLarge = false;
-
-const char* pageTitle(WidgetPage page) {
-  switch (page) {
-    case WidgetPage::CLOCK: return "CLOCK";
-    case WidgetPage::SYSTEM: return "SYSTEM";
-    case WidgetPage::VOLUME: return "VOLUME";
-    case WidgetPage::WEATHER: return "WEATHER";
-    case WidgetPage::TIMER: return "TIMER";
-    case WidgetPage::COUNT: break;
-  }
-  return "";
-}
 
 uint16_t pageBackground(WidgetPage page) {
   switch (page) {
@@ -118,13 +122,13 @@ uint16_t pageBackground(WidgetPage page) {
     case WidgetPage::SYSTEM: return SYSTEM_BG;
     case WidgetPage::VOLUME: return VOLUME_BG;
     case WidgetPage::WEATHER: return WEATHER_BG;
-    case WidgetPage::TIMER: return TIMER_BG;
     case WidgetPage::COUNT: break;
   }
   return BG;
 }
 
-void centerText(
+void centerTextOn(
+  Adafruit_GFX& surface,
   const char* text,
   int16_t x,
   int16_t y,
@@ -138,10 +142,10 @@ void centerText(
   uint16_t textWidth;
   uint16_t textHeight;
 
-  display.setTextSize(textSize);
-  display.setTextColor(color);
-  display.setTextWrap(false);
-  display.getTextBounds(
+  surface.setTextSize(textSize);
+  surface.setTextColor(color);
+  surface.setTextWrap(false);
+  surface.getTextBounds(
     text,
     0,
     0,
@@ -150,11 +154,32 @@ void centerText(
     &textWidth,
     &textHeight
   );
-  display.setCursor(
+  surface.setCursor(
     x + (width - static_cast<int16_t>(textWidth)) / 2,
     y + (height - static_cast<int16_t>(textHeight)) / 2
   );
-  display.print(text);
+  surface.print(text);
+}
+
+void centerText(
+  const char* text,
+  int16_t x,
+  int16_t y,
+  int16_t width,
+  int16_t height,
+  uint8_t textSize,
+  uint16_t color
+) {
+  centerTextOn(
+    display,
+    text,
+    x,
+    y,
+    width,
+    height,
+    textSize,
+    color
+  );
 }
 
 int16_t angleX(int16_t center, int16_t radius, float degrees) {
@@ -169,50 +194,14 @@ int16_t angleY(int16_t center, int16_t radius, float degrees) {
   );
 }
 
-void drawConnection(bool connected) {
-  display.fillCircle(306, 15, 6, HEADER_BG);
-  display.fillCircle(306, 15, 4, connected ? GREEN : ORANGE);
-  lastConnectionState = connected;
-}
-
-void drawPageDots() {
-  const uint8_t pageCount = static_cast<uint8_t>(WidgetPage::COUNT);
-  constexpr int16_t spacing = 12;
-  const int16_t startX =
-    (DeckConfig::SCREEN_WIDTH - (pageCount - 1) * spacing) / 2;
-
-  display.fillRect(0, 226, DeckConfig::SCREEN_WIDTH, 14, BG);
-  for (uint8_t i = 0; i < pageCount; i++) {
-    const bool selected = i == static_cast<uint8_t>(currentPage);
-    display.fillCircle(
-      startX + i * spacing,
-      233,
-      selected ? 3 : 2,
-      selected ? TEXT_PRIMARY : BORDER
-    );
-  }
-}
-
-void drawHeader(const LiveData::Snapshot& state) {
-  display.fillRect(0, 0, DeckConfig::SCREEN_WIDTH, HEADER_HEIGHT, HEADER_BG);
-  display.drawFastHLine(0, HEADER_HEIGHT - 1, DeckConfig::SCREEN_WIDTH, BORDER);
-  display.fillRoundRect(5, 4, 38, 22, 5, PANEL_BG);
-  display.drawRoundRect(5, 4, 38, 22, 5, BORDER);
-  centerText("X", 5, 4, 38, 22, 1, TEXT_PRIMARY);
-  centerText(pageTitle(currentPage), 48, 0, 224, 29, 1, TEXT_MUTED);
-  drawConnection(state.hostConnected);
-}
-
-void drawPageShell(const LiveData::Snapshot& state) {
+void drawPageShell() {
   display.fillRect(
     0,
-    HEADER_HEIGHT,
+    0,
     DeckConfig::SCREEN_WIDTH,
-    CONTENT_BOTTOM - HEADER_HEIGHT,
+    DeckConfig::SCREEN_HEIGHT,
     pageBackground(currentPage)
   );
-  drawHeader(state);
-  drawPageDots();
 }
 
 void drawControl(
@@ -245,68 +234,141 @@ void drawControl(
   centerText(label, x, CONTROL_Y, width, CONTROL_HEIGHT, 1, TEXT_PRIMARY);
 }
 
-void drawClockFace(const LiveData::Snapshot& state) {
-  constexpr int16_t centerX = 160;
-  constexpr int16_t centerY = 101;
-  constexpr int16_t radius = 58;
+constexpr uint8_t DIGIT_SEGMENTS[] = {
+  0b00111111,  // 0: A B C D E F
+  0b00000110,  // 1: B C
+  0b01011011,  // 2: A B D E G
+  0b01001111,  // 3: A B C D G
+  0b01100110,  // 4: B C F G
+  0b01101101,  // 5: A C D F G
+  0b01111101,  // 6: A C D E F G
+  0b00000111,  // 7: A B C
+  0b01111111,  // 8: A B C D E F G
+  0b01101111   // 9: A B C D F G
+};
 
-  display.fillRect(96, 37, 128, 128, BG);
-  display.fillCircle(centerX, centerY, radius + 3, PANEL_BG);
-  display.drawCircle(centerX, centerY, radius + 2, BORDER);
-  display.drawCircle(centerX, centerY, radius + 1, BORDER);
-
-  for (uint8_t marker = 0; marker < 12; marker++) {
-    const float angle = marker * 30.0F - 90.0F;
-    const int16_t x = angleX(centerX, radius - 8, angle);
-    const int16_t y = angleY(centerY, radius - 8, angle);
-    display.fillCircle(x, y, marker % 3 == 0 ? 2 : 1, TEXT_MUTED);
+void drawSegment(
+  int16_t x,
+  int16_t y,
+  int16_t width,
+  int16_t height,
+  int16_t thickness,
+  uint8_t segment,
+  uint16_t color
+) {
+  const int16_t verticalHeight = (height - 3 * thickness) / 2;
+  switch (segment) {
+    case 0:
+      display.fillRect(x + thickness, y, width - 2 * thickness, thickness, color);
+      break;
+    case 1:
+      display.fillRect(x + width - thickness, y + thickness, thickness, verticalHeight, color);
+      break;
+    case 2:
+      display.fillRect(
+        x + width - thickness,
+        y + 2 * thickness + verticalHeight,
+        thickness,
+        verticalHeight,
+        color
+      );
+      break;
+    case 3:
+      display.fillRect(
+        x + thickness,
+        y + height - thickness,
+        width - 2 * thickness,
+        thickness,
+        color
+      );
+      break;
+    case 4:
+      display.fillRect(x, y + 2 * thickness + verticalHeight, thickness, verticalHeight, color);
+      break;
+    case 5:
+      display.fillRect(x, y + thickness, thickness, verticalHeight, color);
+      break;
+    case 6:
+      display.fillRect(
+        x + thickness,
+        y + thickness + verticalHeight,
+        width - 2 * thickness,
+        thickness,
+        color
+      );
+      break;
   }
-
-  if (!state.clockValid) {
-    centerText("--:--", 105, 76, 110, 50, 3, TEXT_MUTED);
-    return;
-  }
-
-  const float hourAngle =
-    (state.hour % 12) * 30.0F + state.minute * 0.5F - 90.0F;
-  const float minuteAngle = state.minute * 6.0F - 90.0F;
-  const float secondAngle = state.second * 6.0F - 90.0F;
-
-  display.drawLine(
-    centerX,
-    centerY,
-    angleX(centerX, 28, hourAngle),
-    angleY(centerY, 28, hourAngle),
-    TEXT_PRIMARY
-  );
-  display.drawLine(
-    centerX + 1,
-    centerY,
-    angleX(centerX + 1, 28, hourAngle),
-    angleY(centerY, 28, hourAngle),
-    TEXT_PRIMARY
-  );
-  display.drawLine(
-    centerX,
-    centerY,
-    angleX(centerX, 42, minuteAngle),
-    angleY(centerY, 42, minuteAngle),
-    BLUE
-  );
-  display.drawLine(
-    centerX,
-    centerY,
-    angleX(centerX, 47, secondAngle),
-    angleY(centerY, 47, secondAngle),
-    RED
-  );
-  display.fillCircle(centerX, centerY, 3, TEXT_PRIMARY);
 }
 
-void drawDigitalClock(const LiveData::Snapshot& state) {
-  display.fillRect(0, 166, DeckConfig::SCREEN_WIDTH, 51, BG);
+void drawSevenSegmentDigit(
+  int16_t x,
+  int16_t y,
+  int16_t width,
+  int16_t height,
+  int16_t thickness,
+  int8_t digit
+) {
+  const uint8_t active = digit >= 0 && digit <= 9
+    ? DIGIT_SEGMENTS[digit]
+    : 0;
+  for (uint8_t segment = 0; segment < 7; segment++) {
+    drawSegment(
+      x,
+      y,
+      width,
+      height,
+      thickness,
+      segment,
+      active & (1U << segment) ? CLOCK_LCD_DARK : CLOCK_LCD_GHOST
+    );
+  }
+}
+
+void drawCasioClockStatic() {
+  display.fillRoundRect(7, 5, 306, 230, 14, CLOCK_CASE);
+  display.drawRoundRect(7, 5, 306, 230, 14, CLOCK_CASE_EDGE);
+  display.drawRoundRect(10, 8, 300, 224, 12, BORDER);
+
+  display.setTextWrap(false);
+  display.setTextColor(CLOCK_LABEL);
+  display.setTextSize(2);
+  display.setCursor(20, 15);
+  display.print("CASIO");
+  display.setTextSize(1);
+  display.setCursor(258, 20);
+  display.print("WR 50M");
+
+  display.fillRoundRect(14, 36, 292, 146, 7, rgb565(25, 27, 25));
+  display.drawRoundRect(14, 36, 292, 146, 7, CLOCK_CASE_EDGE);
+  display.fillRect(20, 42, 280, 134, CLOCK_LCD);
+  display.drawRect(20, 42, 280, 134, CLOCK_LCD_DARK);
+
+  display.setTextColor(CLOCK_LCD_DARK);
+  display.setTextSize(1);
+  display.setCursor(27, 48);
+  display.print("ALM  SIG");
+  display.setCursor(270, 48);
+  display.print("12H");
+
+  centerText("MAC SYNC", 97, 184, 126, 16, 1, CLOCK_LABEL);
+  display.drawFastHLine(24, 218, 92, CLOCK_CASE_EDGE);
+  display.drawFastHLine(204, 218, 92, CLOCK_CASE_EDGE);
+  centerText("DIGITAL", 121, 216, 78, 13, 1, TEXT_MUTED);
+}
+
+void drawCasioTime(const LiveData::Snapshot& state) {
+  constexpr int16_t timeY = 70;
+  constexpr int16_t digitWidth = 40;
+  constexpr int16_t digitHeight = 86;
+  constexpr int16_t digitThickness = 8;
+  constexpr int16_t secondsY = 108;
+  constexpr int16_t secondsWidth = 27;
+  constexpr int16_t secondsHeight = 48;
+  constexpr int16_t secondsThickness = 5;
+
+  display.fillRect(24, 62, 272, 106, CLOCK_LCD);
   if (!state.clockValid) {
-    centerText("WAITING FOR MAC", 0, 170, DeckConfig::SCREEN_WIDTH, 35, 1, TEXT_MUTED);
+    centerText("WAITING FOR MAC", 24, 82, 272, 66, 2, CLOCK_LCD_DARK);
     return;
   }
 
@@ -314,34 +376,79 @@ void drawDigitalClock(const LiveData::Snapshot& state) {
   if (displayHour == 0) {
     displayHour = 12;
   }
-  char text[16];
-  snprintf(
-    text,
-    sizeof(text),
-    "%u:%02u %s",
-    static_cast<unsigned int>(displayHour),
-    static_cast<unsigned int>(state.minute),
-    state.hour < 12 ? "AM" : "PM"
+  drawSevenSegmentDigit(
+    26,
+    timeY,
+    digitWidth,
+    digitHeight,
+    digitThickness,
+    displayHour >= 10 ? displayHour / 10 : -1
   );
-  centerText(text, 0, 166, DeckConfig::SCREEN_WIDTH, 44, 3, TEXT_PRIMARY);
+  drawSevenSegmentDigit(
+    72,
+    timeY,
+    digitWidth,
+    digitHeight,
+    digitThickness,
+    displayHour % 10
+  );
+
+  const uint16_t colonColor = state.second % 2 == 0
+    ? CLOCK_LCD_DARK
+    : CLOCK_LCD_GHOST;
+  display.fillRect(118, 94, 8, 8, colonColor);
+  display.fillRect(118, 126, 8, 8, colonColor);
+
+  drawSevenSegmentDigit(
+    132,
+    timeY,
+    digitWidth,
+    digitHeight,
+    digitThickness,
+    state.minute / 10
+  );
+  drawSevenSegmentDigit(
+    178,
+    timeY,
+    digitWidth,
+    digitHeight,
+    digitThickness,
+    state.minute % 10
+  );
+
+  display.setTextColor(CLOCK_LCD_DARK);
+  display.setTextSize(1);
+  display.setCursor(238, 70);
+  display.print(state.hour < 12 ? "AM" : "PM");
+
+  drawSevenSegmentDigit(
+    237,
+    secondsY,
+    secondsWidth,
+    secondsHeight,
+    secondsThickness,
+    state.second / 10
+  );
+  drawSevenSegmentDigit(
+    269,
+    secondsY,
+    secondsWidth,
+    secondsHeight,
+    secondsThickness,
+    state.second % 10
+  );
 }
 
 void drawClockPage(const LiveData::Snapshot& state) {
   if (clockNeedsStaticDraw) {
-    drawClockFace(state);
-    drawDigitalClock(state);
+    drawCasioClockStatic();
+    drawCasioTime(state);
     clockNeedsStaticDraw = false;
   } else if (
     state.clockValid != lastClockValid ||
     state.second != lastClockSecond
   ) {
-    drawClockFace(state);
-    if (
-      state.clockValid != lastClockValid ||
-      state.second == 0
-    ) {
-      drawDigitalClock(state);
-    }
+    drawCasioTime(state);
   }
   lastClockValid = state.clockValid;
   lastClockSecond = state.second;
@@ -563,43 +670,78 @@ void drawSystemPage(uint32_t now) {
   }
 }
 
-void drawThickLine(
-  int16_t x1,
-  int16_t y1,
-  int16_t x2,
-  int16_t y2,
+void drawContinuousArc(
+  int16_t centerX,
+  int16_t centerY,
+  int16_t radius,
+  float startAngle,
+  float endAngle,
   uint16_t color
 ) {
-  display.drawLine(x1, y1, x2, y2, color);
-  display.drawLine(x1 + 1, y1, x2 + 1, y2, color);
-  display.drawLine(x1, y1 + 1, x2, y2 + 1, color);
+  if (endAngle <= startAngle) {
+    return;
+  }
+
+  int16_t previousX = angleX(centerX, radius, startAngle);
+  int16_t previousY = angleY(centerY, radius, startAngle);
+  display.fillCircle(previousX, previousY, 2, color);
+
+  constexpr float ARC_STEP_DEGREES = 1.5F;
+  for (
+    float angle = startAngle + ARC_STEP_DEGREES;
+    angle < endAngle;
+    angle += ARC_STEP_DEGREES
+  ) {
+    const int16_t currentX = angleX(centerX, radius, angle);
+    const int16_t currentY = angleY(centerY, radius, angle);
+    display.drawLine(previousX, previousY, currentX, currentY, color);
+    display.fillCircle(currentX, currentY, 2, color);
+    previousX = currentX;
+    previousY = currentY;
+  }
+
+  const int16_t endX = angleX(centerX, radius, endAngle);
+  const int16_t endY = angleY(centerY, radius, endAngle);
+  display.drawLine(previousX, previousY, endX, endY, color);
+  display.fillCircle(endX, endY, 2, color);
 }
 
 void drawVolumeGauge() {
   constexpr int16_t centerX = 160;
   constexpr int16_t centerY = 112;
-  constexpr uint8_t segments = 40;
+  constexpr int16_t radius = 67;
+  constexpr float startAngle = 150.0F;
+  constexpr float sweepAngle = 240.0F;
 
-  display.fillRect(65, 38, 190, 137, VOLUME_BG);
-  for (uint8_t segment = 0; segment < segments; segment++) {
-    const float startAngle = 150.0F + segment * 240.0F / segments;
-    const float endAngle = 150.0F + (segment + 1) * 240.0F / segments;
-    const uint16_t threshold = static_cast<uint16_t>(
-      (segment + 1) * 100U / segments
-    );
-    const bool active = volumeValid && animatedVolume >= threshold;
-    const uint16_t color = active
-      ? (volumeMuted ? ORANGE : PURPLE)
-      : BORDER;
-    drawThickLine(
-      angleX(centerX, 67, startAngle),
-      angleY(centerY, 67, startAngle),
-      angleX(centerX, 67, endAngle),
-      angleY(centerY, 67, endAngle),
-      color
+  drawContinuousArc(
+    centerX,
+    centerY,
+    radius,
+    startAngle,
+    startAngle + sweepAngle,
+    BORDER
+  );
+
+  if (volumeValid && animatedVolume > 0) {
+    const float activeEnd =
+      startAngle + sweepAngle * animatedVolume / 100.0F;
+    drawContinuousArc(
+      centerX,
+      centerY,
+      radius,
+      startAngle,
+      activeEnd,
+      volumeMuted ? ORANGE : PURPLE
     );
   }
 
+  // Keep the text erase area inside the ring. A wider rectangle intersects
+  // the lower sides of the 240-degree arc and leaves its end caps detached.
+  constexpr int16_t valueX = 108;
+  constexpr int16_t valueY = 81;
+  constexpr int16_t valueWidth = 104;
+  constexpr int16_t valueHeight = 58;
+  display.fillRect(valueX, valueY, valueWidth, valueHeight, VOLUME_BG);
   char text[12];
   if (!volumeValid) {
     snprintf(text, sizeof(text), "--");
@@ -615,35 +757,33 @@ void drawVolumeGauge() {
   }
   centerText(
     text,
-    88,
-    81,
-    144,
-    58,
+    valueX,
+    valueY,
+    valueWidth,
+    valueHeight,
     volumeMuted ? 2 : 4,
     volumeMuted ? ORANGE : TEXT_PRIMARY
-  );
-  centerText(
-    "MAC OUTPUT",
-    100,
-    139,
-    120,
-    20,
-    1,
-    TEXT_MUTED
   );
 }
 
 void drawVolumeStatic() {
+  display.fillRect(65, 38, 190, 137, VOLUME_BG);
   drawControl(0, "MUTE", ORANGE, volumeMuted);
   drawControl(1, "VOL -", PURPLE);
   drawControl(2, "VOL +", PURPLE, true);
+  centerText("MAC OUTPUT", 100, 139, 120, 20, 1, TEXT_MUTED);
   drawVolumeGauge();
   volumeNeedsStaticDraw = false;
+  volumeGaugeDirty = false;
 }
 
 void drawVolumePage(uint32_t now) {
   if (volumeNeedsStaticDraw) {
     drawVolumeStatic();
+  } else if (volumeGaugeDirty) {
+    drawControl(0, "MUTE", ORANGE, volumeMuted);
+    drawVolumeGauge();
+    volumeGaugeDirty = false;
   }
   if (now - lastGaugeFrameMs < GAUGE_FRAME_MS) {
     return;
@@ -664,105 +804,157 @@ void drawVolumePage(uint32_t now) {
   }
 }
 
-void drawSun(int16_t centerX, int16_t centerY, uint8_t frame) {
-  display.fillCircle(centerX, centerY, 23, YELLOW);
-  const float rotation = (frame % 18) * 2.5F;
+void drawSun(
+  Adafruit_GFX& surface,
+  int16_t centerX,
+  int16_t centerY,
+  uint16_t frame
+) {
+  surface.fillCircle(centerX, centerY, 23, YELLOW);
+  const float rotation = frame * 0.7F;
+  const int16_t outerRadius = 38 + static_cast<int16_t>(
+    lroundf((sinf(frame * 0.12F) + 1.0F) * 1.5F)
+  );
   for (uint8_t ray = 0; ray < 8; ray++) {
     const float angle = ray * 45.0F + rotation;
-    display.drawLine(
+    surface.drawLine(
       angleX(centerX, 31, angle),
       angleY(centerY, 31, angle),
-      angleX(centerX, 40, angle),
-      angleY(centerY, 40, angle),
+      angleX(centerX, outerRadius, angle),
+      angleY(centerY, outerRadius, angle),
       YELLOW
     );
   }
 }
 
-void drawCloud(int16_t centerX, int16_t centerY) {
-  display.fillCircle(centerX - 25, centerY + 4, 17, CLOUD);
-  display.fillCircle(centerX, centerY - 6, 24, CLOUD);
-  display.fillCircle(centerX + 27, centerY + 5, 16, CLOUD);
-  display.fillRoundRect(centerX - 42, centerY, 84, 26, 12, CLOUD);
+void drawCloud(Adafruit_GFX& surface, int16_t centerX, int16_t centerY) {
+  surface.fillCircle(centerX - 25, centerY + 4, 17, CLOUD);
+  surface.fillCircle(centerX, centerY - 6, 24, CLOUD);
+  surface.fillCircle(centerX + 27, centerY + 5, 16, CLOUD);
+  surface.fillRoundRect(centerX - 42, centerY, 84, 26, 12, CLOUD);
 }
 
-void drawRainDrops(int16_t centerX, int16_t centerY, uint8_t frame, bool snow) {
+void drawRainDrops(
+  Adafruit_GFX& surface,
+  int16_t centerX,
+  int16_t centerY,
+  uint16_t frame,
+  bool snow
+) {
   for (uint8_t drop = 0; drop < 5; drop++) {
     const int16_t x = centerX - 34 + drop * 17;
-    const int16_t offset = (frame * 4 + drop * 7) % 24;
+    const int16_t offset = (frame * 2 + drop * 7) % 24;
     const int16_t y = centerY + 26 + offset;
     if (snow) {
-      display.fillCircle(x, y, 2, TEXT_PRIMARY);
+      surface.fillCircle(x, y, 2, TEXT_PRIMARY);
     } else {
-      display.drawLine(x, y, x - 3, y + 8, RAIN);
-      display.drawLine(x + 1, y, x - 2, y + 8, RAIN);
+      surface.drawLine(x, y, x - 3, y + 8, RAIN);
+      surface.drawLine(x + 1, y, x - 2, y + 8, RAIN);
     }
   }
 }
 
 void drawWeatherIcon(const LiveData::Snapshot& state) {
-  constexpr int16_t iconX = 117;
-  constexpr int16_t iconY = 41;
-  constexpr int16_t iconWidth = 194;
-  constexpr int16_t iconHeight = 121;
-  constexpr int16_t centerX = 215;
-  constexpr int16_t centerY = 88;
+  constexpr int16_t centerX = 215 - WEATHER_CANVAS_X;
+  constexpr int16_t centerY = 88 - WEATHER_CANVAS_Y;
 
-  display.fillRect(iconX, iconY, iconWidth, iconHeight, WEATHER_BG);
+  weatherCanvas.fillScreen(WEATHER_BG);
   if (!state.weatherValid) {
-    centerText("NO WEATHER DATA", iconX, 76, iconWidth, 50, 1, TEXT_MUTED);
-    return;
+    centerTextOn(
+      weatherCanvas,
+      "NO WEATHER DATA",
+      0,
+      32,
+      WEATHER_CANVAS_WIDTH,
+      50,
+      1,
+      TEXT_MUTED
+    );
+  } else {
+    const uint16_t code = state.weatherCode;
+    const int16_t drift = static_cast<int16_t>(
+      lroundf(sinf(weatherFrame * 0.10F) * 3.0F)
+    );
+    const int16_t floatY = static_cast<int16_t>(
+      lroundf(sinf(weatherFrame * 0.075F) * 2.0F)
+    );
+    if (code == 0) {
+      drawSun(weatherCanvas, centerX, centerY, weatherFrame);
+    } else if (code <= 3) {
+      if (code <= 2) {
+        drawSun(
+          weatherCanvas,
+          centerX - 30,
+          centerY - 12,
+          weatherFrame
+        );
+      }
+      drawCloud(weatherCanvas, centerX + drift, centerY + 7 + floatY);
+    } else if (code == 45 || code == 48) {
+      drawCloud(weatherCanvas, centerX + drift, centerY - 8 + floatY);
+      for (uint8_t line = 0; line < 3; line++) {
+        const int16_t offset = (weatherFrame + line * 19) % 35;
+        weatherCanvas.drawFastHLine(
+          centerX - 60 + offset,
+          124 - WEATHER_CANVAS_Y + line * 11,
+          70,
+          TEXT_MUTED
+        );
+      }
+    } else if (
+      (code >= 71 && code <= 77) ||
+      code == 85 ||
+      code == 86
+    ) {
+      drawCloud(weatherCanvas, centerX + drift, centerY - 17 + floatY);
+      drawRainDrops(
+        weatherCanvas,
+        centerX,
+        centerY - 10,
+        weatherFrame,
+        true
+      );
+    } else if (code >= 95) {
+      drawCloud(weatherCanvas, centerX + drift, centerY - 17 + floatY);
+      if (weatherFrame % 12 < 5) {
+        weatherCanvas.fillTriangle(
+          centerX - 5,
+          centerY + 4,
+          centerX + 8,
+          centerY + 4,
+          centerX - 1,
+          centerY + 28,
+          YELLOW
+        );
+        weatherCanvas.fillTriangle(
+          centerX - 1,
+          centerY + 20,
+          centerX + 10,
+          centerY + 20,
+          centerX - 7,
+          centerY + 45,
+          YELLOW
+        );
+      }
+    } else {
+      drawCloud(weatherCanvas, centerX + drift, centerY - 17 + floatY);
+      drawRainDrops(
+        weatherCanvas,
+        centerX,
+        centerY - 10,
+        weatherFrame,
+        false
+      );
+    }
   }
 
-  const uint16_t code = state.weatherCode;
-  const int16_t drift =
-    static_cast<int16_t>(weatherFrame % 18) - 9;
-  if (code == 0) {
-    drawSun(centerX, centerY, weatherFrame);
-  } else if (code <= 3) {
-    if (code <= 2) {
-      drawSun(centerX - 30, centerY - 22, weatherFrame);
-    }
-    drawCloud(centerX + drift / 3, centerY + 7);
-  } else if (code == 45 || code == 48) {
-    drawCloud(centerX + drift / 3, centerY - 8);
-    for (uint8_t line = 0; line < 3; line++) {
-      const int16_t offset = (weatherFrame * 3 + line * 19) % 35;
-      display.drawFastHLine(centerX - 60 + offset, 124 + line * 11, 70, TEXT_MUTED);
-    }
-  } else if (
-    (code >= 71 && code <= 77) ||
-    code == 85 ||
-    code == 86
-  ) {
-    drawCloud(centerX + drift / 3, centerY - 17);
-    drawRainDrops(centerX, centerY - 10, weatherFrame, true);
-  } else if (code >= 95) {
-    drawCloud(centerX + drift / 3, centerY - 17);
-    if (weatherFrame % 4 < 2) {
-      display.fillTriangle(
-        centerX - 5,
-        centerY + 4,
-        centerX + 8,
-        centerY + 4,
-        centerX - 1,
-        centerY + 28,
-        YELLOW
-      );
-      display.fillTriangle(
-        centerX - 1,
-        centerY + 20,
-        centerX + 10,
-        centerY + 20,
-        centerX - 7,
-        centerY + 45,
-        YELLOW
-      );
-    }
-  } else {
-    drawCloud(centerX + drift / 3, centerY - 17);
-    drawRainDrops(centerX, centerY - 10, weatherFrame, false);
-  }
+  display.drawRGBBitmap(
+    WEATHER_CANVAS_X,
+    WEATHER_CANVAS_Y,
+    weatherCanvas.getBuffer(),
+    WEATHER_CANVAS_WIDTH,
+    WEATHER_CANVAS_HEIGHT
+  );
 }
 
 void drawWeatherInfo(const LiveData::Snapshot& state) {
@@ -823,104 +1015,12 @@ void drawWeatherPage(const LiveData::Snapshot& state, uint32_t now) {
   }
 }
 
-void drawTimerRing() {
-  constexpr int16_t centerX = 160;
-  constexpr int16_t centerY = 105;
-  constexpr int16_t radius = 58;
-  constexpr uint8_t segments = 60;
-
-  display.fillRect(94, 38, 132, 134, TIMER_BG);
-  const uint32_t duration = PomodoroApp::phaseDurationSeconds();
-  const uint32_t remaining = PomodoroApp::secondsRemaining();
-  const uint32_t elapsed = duration > remaining ? duration - remaining : 0;
-  const uint8_t activeSegments = duration > 0
-    ? static_cast<uint8_t>(elapsed * segments / duration)
-    : 0;
-
-  for (uint8_t segment = 0; segment < segments; segment++) {
-    const float angle = segment * 360.0F / segments - 90.0F;
-    const uint16_t color = segment < activeSegments ? RED : BORDER;
-    display.drawLine(
-      angleX(centerX, radius - 4, angle),
-      angleY(centerY, radius - 4, angle),
-      angleX(centerX, radius + 1, angle),
-      angleY(centerY, radius + 1, angle),
-      color
-    );
-  }
-
-  char timeText[10];
-  const uint8_t minutes = static_cast<uint8_t>((remaining / 60UL) % 100UL);
-  const uint8_t seconds = remaining % 60UL;
-  snprintf(
-    timeText,
-    sizeof(timeText),
-    "%02u:%02u",
-    static_cast<unsigned int>(minutes),
-    static_cast<unsigned int>(seconds)
-  );
-  centerText(timeText, 101, 77, 118, 54, 4, TEXT_PRIMARY);
-  centerText(
-    PomodoroApp::phaseLabel(),
-    110,
-    132,
-    100,
-    20,
-    1,
-    TEXT_MUTED
-  );
-  display.fillCircle(
-    160,
-    160,
-    3,
-    PomodoroApp::isRunning() ? GREEN : ORANGE
-  );
-}
-
-void drawTimerStatic() {
-  drawControl(
-    0,
-    PomodoroApp::isRunning() ? "PAUSE" : "START",
-    GREEN,
-    true
-  );
-  drawControl(1, "RESET", RED);
-  drawControl(2, "SKIP", RED);
-  drawTimerRing();
-  timerNeedsStaticDraw = false;
-  lastTimerSeconds = PomodoroApp::secondsRemaining();
-  lastTimerRunning = PomodoroApp::isRunning();
-}
-
-void drawTimerPage() {
-  if (timerNeedsStaticDraw) {
-    drawTimerStatic();
-    return;
-  }
-  if (
-    lastTimerSeconds != PomodoroApp::secondsRemaining() ||
-    lastTimerRunning != PomodoroApp::isRunning()
-  ) {
-    drawTimerRing();
-    display.fillRect(5, CONTROL_Y, 102, CONTROL_HEIGHT, TIMER_BG);
-    drawControl(
-      0,
-      PomodoroApp::isRunning() ? "PAUSE" : "START",
-      GREEN,
-      true
-    );
-    lastTimerSeconds = PomodoroApp::secondsRemaining();
-    lastTimerRunning = PomodoroApp::isRunning();
-  }
-}
-
 void prepareCurrentPage(const LiveData::Snapshot& state) {
-  drawPageShell(state);
+  drawPageShell();
   clockNeedsStaticDraw = currentPage == WidgetPage::CLOCK;
   systemNeedsStaticDraw = currentPage == WidgetPage::SYSTEM;
   volumeNeedsStaticDraw = currentPage == WidgetPage::VOLUME;
   weatherNeedsStaticDraw = currentPage == WidgetPage::WEATHER;
-  timerNeedsStaticDraw = currentPage == WidgetPage::TIMER;
 
   const uint32_t now = millis();
   switch (currentPage) {
@@ -935,9 +1035,6 @@ void prepareCurrentPage(const LiveData::Snapshot& state) {
       break;
     case WidgetPage::WEATHER:
       drawWeatherPage(state, now);
-      break;
-    case WidgetPage::TIMER:
-      drawTimerPage();
       break;
     case WidgetPage::COUNT:
       break;
@@ -966,15 +1063,18 @@ void processIncomingState(const LiveData::Snapshot& state) {
 
   if (state.volumeVersion != lastVolumeVersion) {
     lastVolumeVersion = state.volumeVersion;
+    const bool appearanceChanged =
+      volumeMuted != state.volumeMuted ||
+      volumeValid != state.volumeValid;
     targetVolume = state.volumePercent;
     volumeMuted = state.volumeMuted;
     volumeValid = state.volumeValid;
-    if (currentPage == WidgetPage::VOLUME) {
-      volumeNeedsStaticDraw = true;
+    if (appearanceChanged && currentPage == WidgetPage::VOLUME) {
+      volumeGaugeDirty = true;
     }
   } else if (volumeValid != state.volumeValid) {
     volumeValid = state.volumeValid;
-    volumeNeedsStaticDraw = currentPage == WidgetPage::VOLUME;
+    volumeGaugeDirty = currentPage == WidgetPage::VOLUME;
   }
 
   if (
@@ -1000,22 +1100,21 @@ void open() {
   prepareCurrentPage(state);
 }
 
+void close() {
+  visible = false;
+}
+
 bool isOpen() {
   return visible;
 }
 
-bool handleTouch(int16_t touchX, int16_t touchY) {
+void handleTouch(int16_t touchX, int16_t touchY) {
   if (!visible) {
-    return false;
-  }
-
-  if (touchY < HEADER_HEIGHT + 4 && touchX < 55) {
-    visible = false;
-    return true;
+    return;
   }
 
   if (touchY < CONTROL_Y - 5) {
-    return false;
+    return;
   }
 
   const uint8_t control = touchX / 107;
@@ -1031,20 +1130,7 @@ bool handleTouch(int16_t touchX, int16_t touchY) {
         sendConsumerControl(CONSUMER_CONTROL_VOLUME_INCREMENT);
         break;
     }
-  } else if (currentPage == WidgetPage::TIMER) {
-    switch (control) {
-      case 0:
-        PomodoroApp::toggleRunning();
-        break;
-      case 1:
-        PomodoroApp::resetCurrentPhase();
-        break;
-      case 2:
-        PomodoroApp::skipPhase();
-        break;
-    }
   }
-  return false;
 }
 
 void nextPage() {
@@ -1079,9 +1165,6 @@ void update() {
   const uint32_t now = millis();
   const LiveData::Snapshot state = LiveData::snapshot();
   processIncomingState(state);
-  if (state.hostConnected != lastConnectionState) {
-    drawConnection(state.hostConnected);
-  }
 
   switch (currentPage) {
     case WidgetPage::CLOCK:
@@ -1095,9 +1178,6 @@ void update() {
       break;
     case WidgetPage::WEATHER:
       drawWeatherPage(weatherState, now);
-      break;
-    case WidgetPage::TIMER:
-      drawTimerPage();
       break;
     case WidgetPage::COUNT:
       break;

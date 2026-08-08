@@ -75,17 +75,16 @@ action repeatedly. Swipe left for the next page or right for the previous page;
 the pages wrap in both directions.
 
 The Dashboard button is on the fourth page beside Settings. The dashboard uses
-five dedicated full-screen widget pages instead of fitting every value onto one
+four dedicated full-screen widget pages instead of fitting every value onto one
 screen. Swipe horizontally between:
 
-- an analog and digital clock
+- a Casio-inspired digital LCD clock with seconds and AM/PM
 - animated CPU and RAM gauges with a scrolling history graph
 - an animated macOS output-volume dial with mute and volume controls
 - an animated weather illustration and current conditions
-- a circular Pomodoro timer with start, pause, reset, and skip controls
 
-Tap `X` in the upper-left corner of any widget page to return to the deck. Page
-dots show the current position. Animations are non-blocking and redraw only the
+Swipe down on any widget page to return to the deck. Animations are non-blocking
+and redraw only the
 regions that change. The connection indicator is green while live host updates
 are arriving and amber when the companion is disconnected. Individual widgets
 show unavailable or stale states instead of retaining old readings forever.

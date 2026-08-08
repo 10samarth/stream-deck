@@ -80,10 +80,17 @@ void setMetrics(uint16_t cpuTenths, uint16_t ramTenths) {
 }
 
 void setVolume(uint8_t percent, bool muted) {
-  volumeLevel = percent > 100 ? 100 : percent;
+  const uint8_t nextLevel = percent > 100 ? 100 : percent;
+  const bool changed =
+    !volumeReady ||
+    volumeLevel != nextLevel ||
+    volumeIsMuted != muted;
+  volumeLevel = nextLevel;
   volumeIsMuted = muted;
   volumeReceivedMs = millis();
-  volumeSequence++;
+  if (changed) {
+    volumeSequence++;
+  }
   volumeReady = true;
   markHostSeen();
 }
@@ -94,8 +101,19 @@ void setWeather(
   uint16_t weatherCode,
   const char* description
 ) {
+  const char nextUnit = temperatureUnit == 'F' ? 'F' : 'C';
+  const bool changed =
+    !weatherReady ||
+    temperatureLevelTenths != temperatureTenths ||
+    currentTemperatureUnit != nextUnit ||
+    currentWeatherCode != weatherCode ||
+    strncmp(
+      currentWeatherDescription,
+      description,
+      sizeof(currentWeatherDescription)
+    ) != 0;
   temperatureLevelTenths = temperatureTenths;
-  currentTemperatureUnit = temperatureUnit == 'F' ? 'F' : 'C';
+  currentTemperatureUnit = nextUnit;
   currentWeatherCode = weatherCode;
   strncpy(
     currentWeatherDescription,
@@ -104,7 +122,9 @@ void setWeather(
   );
   currentWeatherDescription[sizeof(currentWeatherDescription) - 1] = '\0';
   weatherReceivedMs = millis();
-  weatherSequence++;
+  if (changed) {
+    weatherSequence++;
+  }
   weatherReady = true;
   markHostSeen();
 }
