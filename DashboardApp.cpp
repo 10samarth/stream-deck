@@ -44,17 +44,22 @@ constexpr uint16_t CLOCK_LCD_DARK = rgb565(42, 51, 37);
 constexpr uint16_t CLOCK_LCD_GHOST = rgb565(164, 176, 131);
 constexpr uint16_t CLOCK_LABEL = rgb565(205, 208, 201);
 
-constexpr int16_t CONTROL_Y = 186;
-constexpr int16_t CONTROL_HEIGHT = 38;
+constexpr int16_t CONTROL_Y = 187;
+constexpr int16_t CONTROL_HEIGHT = 46;
+
+constexpr int16_t SYSTEM_CARD_Y = 7;
+constexpr int16_t SYSTEM_GRAPH_PANEL_Y = 73;
+constexpr int16_t SYSTEM_GRAPH_TOP = 82;
+constexpr int16_t SYSTEM_GRAPH_BOTTOM = 207;
 
 constexpr uint32_t GAUGE_FRAME_MS = 45;
 constexpr uint32_t WEATHER_FRAME_MS = 80;
 constexpr uint8_t HISTORY_SIZE = 50;
 
 constexpr int16_t WEATHER_CANVAS_X = 113;
-constexpr int16_t WEATHER_CANVAS_Y = 34;
+constexpr int16_t WEATHER_CANVAS_Y = 0;
 constexpr int16_t WEATHER_CANVAS_WIDTH = 199;
-constexpr int16_t WEATHER_CANVAS_HEIGHT = 129;
+constexpr int16_t WEATHER_CANVAS_HEIGHT = 164;
 
 class FixedCanvas16 : public GFXcanvas16 {
  public:
@@ -471,26 +476,27 @@ void appendMetricSample(uint16_t cpu, uint16_t ram) {
 }
 
 void drawSystemStatic() {
-  display.fillRoundRect(8, 39, 148, 51, 10, PANEL_BG);
-  display.fillRoundRect(164, 39, 148, 51, 10, PANEL_BG);
+  display.fillRoundRect(8, SYSTEM_CARD_Y, 148, 58, 10, PANEL_BG);
+  display.fillRoundRect(164, SYSTEM_CARD_Y, 148, 58, 10, PANEL_BG);
   display.setTextSize(1);
   display.setTextColor(TEXT_MUTED);
-  display.setCursor(18, 49);
+  display.setCursor(18, SYSTEM_CARD_Y + 10);
   display.print("CPU");
-  display.setCursor(174, 49);
+  display.setCursor(174, SYSTEM_CARD_Y + 10);
   display.print("RAM");
 
-  display.fillRoundRect(8, 98, 304, 119, 10, PANEL_BG);
+  display.fillRoundRect(8, SYSTEM_GRAPH_PANEL_Y, 304, 160, 10, PANEL_BG);
   for (uint8_t line = 1; line < 4; line++) {
-    const int16_t y = 108 + line * 23;
+    const int16_t y = SYSTEM_GRAPH_TOP +
+      line * (SYSTEM_GRAPH_BOTTOM - SYSTEM_GRAPH_TOP) / 4;
     display.drawFastHLine(15, y, 290, GRID);
   }
-  display.fillCircle(23, 207, 3, BLUE);
+  display.fillCircle(23, 222, 3, BLUE);
   display.setTextColor(TEXT_MUTED);
-  display.setCursor(31, 204);
+  display.setCursor(31, 219);
   display.print("CPU");
-  display.fillCircle(72, 207, 3, GREEN);
-  display.setCursor(80, 204);
+  display.fillCircle(72, 222, 3, GREEN);
+  display.setCursor(80, 219);
   display.print("RAM");
   systemNeedsStaticDraw = false;
   systemGraphDirty = true;
@@ -502,9 +508,9 @@ void drawMetricReadout(
   uint16_t color,
   bool valid
 ) {
-  display.fillRect(x + 8, 59, 132, 25, PANEL_BG);
+  display.fillRect(x + 8, SYSTEM_CARD_Y + 21, 132, 31, PANEL_BG);
   if (!valid) {
-    centerText("--", x + 8, 56, 132, 29, 2, TEXT_MUTED);
+    centerText("--", x + 8, SYSTEM_CARD_Y + 20, 132, 31, 2, TEXT_MUTED);
     return;
   }
 
@@ -516,29 +522,40 @@ void drawMetricReadout(
     static_cast<unsigned int>(tenths / 10),
     static_cast<unsigned int>(tenths % 10)
   );
-  centerText(text, x + 8, 56, 132, 28, 2, TEXT_PRIMARY);
-  display.fillRoundRect(x + 10, 82, 128, 4, 2, BORDER);
+  centerText(text, x + 8, SYSTEM_CARD_Y + 20, 132, 31, 2, TEXT_PRIMARY);
+  display.fillRoundRect(x + 10, SYSTEM_CARD_Y + 52, 128, 5, 2, BORDER);
   const int16_t width = static_cast<int16_t>(
     static_cast<uint32_t>(128) * tenths / 1000U
   );
   if (width > 0) {
-    display.fillRect(x + 10, 82, width, 4, color);
+    display.fillRect(x + 10, SYSTEM_CARD_Y + 52, width, 5, color);
   }
 }
 
 int16_t graphY(uint16_t value) {
-  return 192 - static_cast<int16_t>(
-    static_cast<uint32_t>(value) * 82U / 1000U
+  return SYSTEM_GRAPH_BOTTOM - static_cast<int16_t>(
+    static_cast<uint32_t>(value) *
+    (SYSTEM_GRAPH_BOTTOM - SYSTEM_GRAPH_TOP) / 1000U
   );
 }
 
 void drawSystemGraph() {
-  display.fillRect(14, 104, 292, 91, PANEL_BG);
+  display.fillRect(14, SYSTEM_GRAPH_TOP - 3, 292, 132, PANEL_BG);
   for (uint8_t line = 1; line < 4; line++) {
-    display.drawFastHLine(15, 108 + line * 23, 290, GRID);
+    const int16_t y = SYSTEM_GRAPH_TOP +
+      line * (SYSTEM_GRAPH_BOTTOM - SYSTEM_GRAPH_TOP) / 4;
+    display.drawFastHLine(15, y, 290, GRID);
   }
   if (historyCount < 2) {
-    centerText("COLLECTING HISTORY", 14, 120, 292, 58, 1, TEXT_MUTED);
+    centerText(
+      "COLLECTING HISTORY",
+      14,
+      SYSTEM_GRAPH_TOP,
+      292,
+      SYSTEM_GRAPH_BOTTOM - SYSTEM_GRAPH_TOP,
+      1,
+      TEXT_MUTED
+    );
     systemGraphDirty = false;
     return;
   }
@@ -580,9 +597,11 @@ void drawSystemGraphPulse() {
 
   constexpr int16_t right = 304;
   constexpr int16_t previous = 298;
-  display.fillRect(294, 104, 14, 91, PANEL_BG);
+  display.fillRect(294, SYSTEM_GRAPH_TOP - 3, 14, 132, PANEL_BG);
   for (uint8_t line = 1; line < 4; line++) {
-    display.drawFastHLine(294, 108 + line * 23, 12, GRID);
+    const int16_t y = SYSTEM_GRAPH_TOP +
+      line * (SYSTEM_GRAPH_BOTTOM - SYSTEM_GRAPH_TOP) / 4;
+    display.drawFastHLine(294, y, 12, GRID);
   }
 
   if (historyCount > 1) {
@@ -708,8 +727,8 @@ void drawContinuousArc(
 
 void drawVolumeGauge() {
   constexpr int16_t centerX = 160;
-  constexpr int16_t centerY = 112;
-  constexpr int16_t radius = 67;
+  constexpr int16_t centerY = 99;
+  constexpr int16_t radius = 82;
   constexpr float startAngle = 150.0F;
   constexpr float sweepAngle = 240.0F;
 
@@ -737,10 +756,10 @@ void drawVolumeGauge() {
 
   // Keep the text erase area inside the ring. A wider rectangle intersects
   // the lower sides of the 240-degree arc and leaves its end caps detached.
-  constexpr int16_t valueX = 108;
-  constexpr int16_t valueY = 81;
-  constexpr int16_t valueWidth = 104;
-  constexpr int16_t valueHeight = 58;
+  constexpr int16_t valueX = 98;
+  constexpr int16_t valueY = 62;
+  constexpr int16_t valueWidth = 124;
+  constexpr int16_t valueHeight = 68;
   display.fillRect(valueX, valueY, valueWidth, valueHeight, VOLUME_BG);
   char text[12];
   if (!volumeValid) {
@@ -767,11 +786,11 @@ void drawVolumeGauge() {
 }
 
 void drawVolumeStatic() {
-  display.fillRect(65, 38, 190, 137, VOLUME_BG);
+  display.fillRect(64, 8, 192, 164, VOLUME_BG);
   drawControl(0, "MUTE", ORANGE, volumeMuted);
   drawControl(1, "VOL -", PURPLE);
   drawControl(2, "VOL +", PURPLE, true);
-  centerText("MAC OUTPUT", 100, 139, 120, 20, 1, TEXT_MUTED);
+  centerText("MAC OUTPUT", 100, 148, 120, 20, 1, TEXT_MUTED);
   drawVolumeGauge();
   volumeNeedsStaticDraw = false;
   volumeGaugeDirty = false;
@@ -856,7 +875,7 @@ void drawRainDrops(
 
 void drawWeatherIcon(const LiveData::Snapshot& state) {
   constexpr int16_t centerX = 215 - WEATHER_CANVAS_X;
-  constexpr int16_t centerY = 88 - WEATHER_CANVAS_Y;
+  constexpr int16_t centerY = 80 - WEATHER_CANVAS_Y;
 
   weatherCanvas.fillScreen(WEATHER_BG);
   if (!state.weatherValid) {
@@ -864,7 +883,7 @@ void drawWeatherIcon(const LiveData::Snapshot& state) {
       weatherCanvas,
       "NO WEATHER DATA",
       0,
-      32,
+      55,
       WEATHER_CANVAS_WIDTH,
       50,
       1,
@@ -958,10 +977,12 @@ void drawWeatherIcon(const LiveData::Snapshot& state) {
 }
 
 void drawWeatherInfo(const LiveData::Snapshot& state) {
-  display.fillRoundRect(9, 43, 102, 116, 12, PANEL_BG);
+  display.fillRoundRect(8, 8, 102, 153, 12, PANEL_BG);
+  display.fillRoundRect(8, 169, 304, 63, 10, PANEL_BG);
   if (!state.weatherValid) {
-    centerText("--", 9, 57, 102, 57, 4, TEXT_MUTED);
-    centerText("CONFIGURE", 9, 119, 102, 20, 1, TEXT_MUTED);
+    centerText("--", 8, 31, 102, 70, 4, TEXT_MUTED);
+    centerText("CONFIGURE", 8, 119, 102, 24, 1, TEXT_MUTED);
+    centerText("WAITING FOR WEATHER", 12, 178, 296, 43, 1, TEXT_MUTED);
     return;
   }
 
@@ -978,26 +999,25 @@ void drawWeatherInfo(const LiveData::Snapshot& state) {
   );
   centerText(
     temperature,
-    9,
-    54,
+    8,
+    28,
     102,
-    57,
+    73,
     strlen(temperature) > 5 ? 2 : 3,
     TEXT_PRIMARY
   );
-  centerText("CURRENT", 9, 115, 102, 24, 1, TEXT_MUTED);
+  centerText("CURRENT", 8, 116, 102, 28, 1, TEXT_MUTED);
 
-  display.fillRect(8, 166, 304, 49, WEATHER_BG);
   centerText(
     state.weatherDescription,
     12,
-    166,
+    174,
     296,
-    29,
+    31,
     2,
     TEXT_PRIMARY
   );
-  centerText("UPDATED BY MAC", 12, 195, 296, 17, 1, TEXT_MUTED);
+  centerText("UPDATED BY MAC", 12, 207, 296, 18, 1, TEXT_MUTED);
 }
 
 void drawWeatherPage(const LiveData::Snapshot& state, uint32_t now) {
