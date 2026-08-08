@@ -6,7 +6,9 @@ macOS applications and websites through USB HID keyboard input.
 
 The interface provides four pages of touch targets, flicker-free
 page navigation, one action per physical tap, an on-device Pomodoro timer, and
-persistent screen-brightness and idle-power settings.
+persistent screen-brightness and idle-power settings. A macOS companion can
+also supply live clock, CPU, RAM, volume, and weather data to an on-device
+dashboard over the same USB cable.
 
 ## Hardware
 
@@ -30,6 +32,8 @@ board pin assignments are centralized in `DeckConfig.h`.
 - Wake instantly on touch without accidentally triggering a deck action
 - Navigate between pages with horizontal swipes
 - Render RGB565 icons from generated, flash-resident bitmap data
+- Show live macOS CPU, RAM, system volume, local time, and weather
+- Adjust macOS output volume from the dashboard
 
 ## Software requirements
 
@@ -53,6 +57,10 @@ python3 -m pip install Pillow
 5. Connect the ES3C28P over USB-C, select its port, and upload the sketch.
 6. Keep the board connected to the Mac so it can act as a USB keyboard.
 
+For live widgets, keep `USB CDC On Boot` disabled. The sketch explicitly adds
+a CDC serial interface to the existing keyboard and consumer-control HID
+interfaces, forming one composite USB device.
+
 After reset, the deck waits one second for macOS to recognize the HID device.
 If the touch controller is not detected, the display shows `Touch not found`.
 
@@ -65,6 +73,50 @@ Tap a button once to run its action. A tap is committed on release so the deck
 can distinguish it from a swipe, and a single physical touch cannot trigger an
 action repeatedly. Swipe left for the next page or right for the previous page;
 the pages wrap in both directions.
+
+The Dashboard button is on the fourth page beside Settings. The dashboard uses
+five dedicated full-screen widget pages instead of fitting every value onto one
+screen. Swipe horizontally between:
+
+- an analog and digital clock
+- animated CPU and RAM gauges with a scrolling history graph
+- an animated macOS output-volume dial with mute and volume controls
+- an animated weather illustration and current conditions
+- a circular Pomodoro timer with start, pause, reset, and skip controls
+
+Tap `X` in the upper-left corner of any widget page to return to the deck. Page
+dots show the current position. Animations are non-blocking and redraw only the
+regions that change. The connection indicator is green while live host updates
+are arriving and amber when the companion is disconnected. Individual widgets
+show unavailable or stale states instead of retaining old readings forever.
+
+## macOS live-widget companion
+
+Build the native Swift companion:
+
+```sh
+cd macos-companion
+swift build -c release
+```
+
+Run it without weather:
+
+```sh
+.build/release/stream-deck-companion
+```
+
+To enable weather, supply coordinates and a temperature unit. Coordinates are
+not inferred, stored by the firmware, or committed to this repository:
+
+```sh
+.build/release/stream-deck-companion \
+  --latitude 37.7749 \
+  --longitude -122.4194 \
+  --temperature-unit fahrenheit
+```
+
+The companion automatically reconnects to the first `/dev/cu.usbmodem*`
+device. See `macos-companion/README.md` for all options.
 
 The Pomodoro screen has four controls:
 
@@ -99,6 +151,9 @@ The backlight uses 20 kHz PWM to avoid visible rolling bands at reduced levels.
 | `Hardware.h/.cpp` | Shared display and USB keyboard instances |
 | `TouchController.h/.cpp` | FT6336G initialization and coordinate reads |
 | `DeckUI.h/.cpp` | Page drawing, navigation, and hit testing |
+| `DashboardApp.h/.cpp` | Live-widget dashboard drawing and controls |
+| `HostLink.h/.cpp` | Fixed-buffer USB CDC host-message parser |
+| `LiveData.h/.cpp` | Timestamped clock, metrics, volume, and weather state |
 | `DisplayPower.h/.cpp` | PWM brightness, saved preferences, idle dim/off, and wake handling |
 | `ActionIds.h` | Stable action identifiers |
 | `MacActions.h/.cpp` | macOS application, shortcut, and URL actions |
@@ -106,6 +161,7 @@ The backlight uses 20 kHz PWM to avoid visible rolling bands at reduced levels.
 | `SettingsApp.h/.cpp` | Brightness and advanced idle-power settings UI |
 | `*_icon.h` | Generated RGB565 icon pixels and transparency masks |
 | `png_to_rgb565.py` | PNG-to-header conversion utility |
+| `macos-companion/` | Native Swift telemetry and weather companion |
 
 ## Adding an action
 

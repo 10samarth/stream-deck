@@ -436,6 +436,44 @@ bool isOpen() {
   return visible;
 }
 
+bool isRunning() {
+  return running;
+}
+
+uint32_t secondsRemaining() {
+  return remainingSeconds;
+}
+
+uint32_t phaseDurationSeconds() {
+  return phaseDuration();
+}
+
+const char* phaseLabel() {
+  return phaseName();
+}
+
+void toggleRunning() {
+  running = !running;
+  lastTickMs = millis();
+  if (visible) {
+    drawControls();
+  }
+}
+
+void resetCurrentPhase() {
+  running = false;
+  remainingSeconds = phaseDuration();
+  lastTickMs = millis();
+  lastDrawnSeconds = NOT_DRAWN;
+  redrawTimerState();
+}
+
+void skipPhase() {
+  advancePhase(false);
+  lastTickMs = millis();
+  redrawTimerState();
+}
+
 bool handleTouch(
   int16_t touchX,
   int16_t touchY
@@ -453,25 +491,15 @@ bool handleTouch(
       return true;
 
     case 1:
-      running = !running;
-      lastTickMs = millis();
-      drawControls();
+      toggleRunning();
       return false;
 
     case 2:
-      running = false;
-      remainingSeconds = phaseDuration();
-      lastTickMs = millis();
-      lastDrawnSeconds = NOT_DRAWN;
-
-      redrawTimerState();
+      resetCurrentPhase();
       return false;
 
     case 3:
-      advancePhase(false);
-      lastTickMs = millis();
-
-      redrawTimerState();
+      skipPhase();
       return false;
   }
 

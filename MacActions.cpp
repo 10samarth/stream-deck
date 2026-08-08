@@ -91,6 +91,7 @@ void run(ActionId action) {
 
     case ACTION_POMODORO:
     case ACTION_SETTINGS:
+    case ACTION_DASHBOARD:
     case ACTION_NONE:
       // This action is handled on-device by DeckUI.
       break;

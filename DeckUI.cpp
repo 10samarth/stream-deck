@@ -3,6 +3,7 @@
 #include <Adafruit_ILI9341.h>
 
 #include "ActionIds.h"
+#include "DashboardApp.h"
 #include "DeckConfig.h"
 #include "Hardware.h"
 #include "MacActions.h"
@@ -44,6 +45,7 @@ constexpr uint16_t SLACK_BG = rgb565(74, 21, 75);
 constexpr uint16_t OUTLOOK_BG = rgb565(0, 120, 212);
 constexpr uint16_t CHROME_BG = rgb565(245, 245, 245);
 constexpr uint16_t SETTINGS_BG = rgb565(45, 75, 100);
+constexpr uint16_t DASHBOARD_BG = rgb565(28, 92, 76);
 
 struct DeckButton {
   int16_t x;
@@ -67,7 +69,7 @@ constexpr ActionId PAGE_ACTIONS[PAGE_COUNT][BUTTON_COUNT] = {
   {ACTION_FIREFOX, ACTION_CHATGPT, ACTION_VSCODE, ACTION_GITHUB_DESKTOP},
   {ACTION_LEETCODE, ACTION_YOUTUBE, ACTION_POMODORO, ACTION_YOUTUBE_MUSIC},
   {ACTION_SLACK, ACTION_OUTLOOK, ACTION_CHROME, ACTION_VSCODE},
-  {ACTION_SETTINGS, ACTION_NONE, ACTION_NONE, ACTION_NONE}
+  {ACTION_SETTINGS, ACTION_DASHBOARD, ACTION_NONE, ACTION_NONE}
 };
 
 uint8_t currentPage = 0;
@@ -111,6 +113,7 @@ uint16_t getActionColor(ActionId action) {
     case ACTION_OUTLOOK: return OUTLOOK_BG;
     case ACTION_CHROME: return CHROME_BG;
     case ACTION_SETTINGS: return SETTINGS_BG;
+    case ACTION_DASHBOARD: return DASHBOARD_BG;
     case ACTION_NONE: return SCREEN_BG;
   }
 
@@ -162,6 +165,15 @@ void drawSettingsIcon(const DeckButton& button) {
   display.fillCircle(centerX + 13, centerY, 6, ILI9341_WHITE);
   display.drawFastHLine(centerX - 28, centerY + 20, 56, ILI9341_WHITE);
   display.fillCircle(centerX - 2, centerY + 20, 6, ILI9341_WHITE);
+}
+
+void drawDashboardIcon(const DeckButton& button) {
+  const int16_t left = button.x + 38;
+  const int16_t bottom = button.y + 78;
+  display.drawRect(left, button.y + 28, 76, 52, ILI9341_WHITE);
+  display.fillRect(left + 10, bottom - 15, 10, 15, ILI9341_WHITE);
+  display.fillRect(left + 30, bottom - 29, 10, 29, ILI9341_WHITE);
+  display.fillRect(left + 50, bottom - 40, 10, 40, ILI9341_WHITE);
 }
 
 void drawButton(uint8_t index) {
@@ -242,6 +254,9 @@ void drawButton(uint8_t index) {
     case ACTION_SETTINGS:
       drawSettingsIcon(button);
       break;
+    case ACTION_DASHBOARD:
+      drawDashboardIcon(button);
+      break;
     case ACTION_NONE:
       break;
   }
@@ -272,6 +287,13 @@ void previousPage() {
 }
 
 void handleTap(int16_t touchX, int16_t touchY) {
+  if (DashboardApp::isOpen()) {
+    if (DashboardApp::handleTouch(touchX, touchY)) {
+      DeckUI::drawInitialScreen();
+    }
+    return;
+  }
+
   if (SettingsApp::isOpen()) {
     if (SettingsApp::handleTouch(touchX, touchY)) {
       DeckUI::drawInitialScreen();
@@ -303,6 +325,8 @@ void handleTap(int16_t touchX, int16_t touchY) {
         PomodoroApp::open();
       } else if (action == ACTION_SETTINGS) {
         SettingsApp::open();
+      } else if (action == ACTION_DASHBOARD) {
+        DashboardApp::open();
       } else {
         MacActions::run(action);
       }
@@ -337,7 +361,9 @@ void showTouchUnavailable() {
 void beginTouch(int16_t touchX, int16_t touchY) {
   touchActive = true;
   swipeHandled = false;
-  swipeEnabled = !SettingsApp::isOpen() && !PomodoroApp::isOpen();
+  swipeEnabled =
+    !SettingsApp::isOpen() &&
+    !PomodoroApp::isOpen();
   touchStartX = touchX;
   touchStartY = touchY;
 }
@@ -365,7 +391,13 @@ void updateTouch(int16_t touchX, int16_t touchY) {
   }
 
   swipeHandled = true;
-  if (deltaX < 0) {
+  if (DashboardApp::isOpen()) {
+    if (deltaX < 0) {
+      DashboardApp::nextPage();
+    } else {
+      DashboardApp::previousPage();
+    }
+  } else if (deltaX < 0) {
     nextPage();
   } else {
     previousPage();
@@ -386,6 +418,7 @@ void endTouch() {
 
 void update() {
   PomodoroApp::update();
+  DashboardApp::update();
 }
 
 }  // namespace DeckUI

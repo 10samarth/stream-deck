@@ -6,6 +6,7 @@
 #include "DeckUI.h"
 #include "DisplayPower.h"
 #include "Hardware.h"
+#include "HostLink.h"
 #include "TouchController.h"
 
 namespace {
@@ -36,6 +37,8 @@ void setup() {
     DeckUI::showTouchUnavailable();
   }
 
+  HostLink::begin();
+  ConsumerControl.begin();
   Keyboard.begin();
   USB.begin();
 
@@ -45,6 +48,7 @@ void setup() {
 
 void loop() {
   DisplayPower::update();
+  HostLink::update();
   DeckUI::update();
 
   if (!touchAvailable) {

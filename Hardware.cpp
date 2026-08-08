@@ -12,3 +12,5 @@ Adafruit_ILI9341 display(
 );
 
 USBHIDKeyboard Keyboard;
+USBHIDConsumerControl ConsumerControl;
+USBCDC DeckSerial;
