@@ -4,9 +4,11 @@ This native Swift command-line companion sends local macOS telemetry to the
 deck over its composite USB serial interface. It supplies:
 
 - local time
+- local day and date
 - total CPU utilization
 - memory utilization
 - default output-device volume and mute state
+- Mac battery percentage
 - current weather through Open-Meteo when coordinates are configured
 
 The companion does not require Accessibility permission. Weather coordinates

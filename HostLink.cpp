@@ -28,6 +28,16 @@ void parseLine() {
   }
 
   if (
+    sscanf(lineBuffer, "DATE %u %u %u", &first, &second, &third) == 3 &&
+    first >= 1 && first <= 7 &&
+    second >= 1 && second <= 12 &&
+    third >= 1 && third <= 31
+  ) {
+    LiveData::setDate(first, second, third);
+    return;
+  }
+
+  if (
     sscanf(lineBuffer, "METRICS %u %u", &first, &second) == 2 &&
     first <= 1000 && second <= 1000
   ) {
@@ -40,6 +50,14 @@ void parseLine() {
     first <= 100 && second <= 1
   ) {
     LiveData::setVolume(first, second != 0);
+    return;
+  }
+
+  if (
+    sscanf(lineBuffer, "BATTERY %u", &first) == 1 &&
+    first <= 100
+  ) {
+    LiveData::setBattery(first);
     return;
   }
 

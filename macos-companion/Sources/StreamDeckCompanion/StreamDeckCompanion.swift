@@ -20,11 +20,12 @@ struct StreamDeckCompanion {
         }
 
         async let telemetry: Void = runTelemetry(link: link)
+        async let battery: Void = runBattery(link: link)
         async let weather: Void = runWeather(
             link: link,
             configuration: configuration
         )
-        _ = await (telemetry, weather)
+        _ = await (telemetry, battery, weather)
     }
 
     private static func runTelemetry(link: SerialDeckLink) async {
@@ -33,13 +34,18 @@ struct StreamDeckCompanion {
 
         while !Task.isCancelled {
             let components = calendar.dateComponents(
-                [.hour, .minute, .second],
+                [.weekday, .month, .day, .hour, .minute, .second],
                 from: Date()
             )
             if let hour = components.hour,
                let minute = components.minute,
                let second = components.second {
                 link.send("TIME \(hour) \(minute) \(second)")
+            }
+            if let weekday = components.weekday,
+               let month = components.month,
+               let day = components.day {
+                link.send("DATE \(weekday) \(month) \(day)")
             }
 
             if let reading = metrics.sample() {
@@ -55,6 +61,15 @@ struct StreamDeckCompanion {
             }
 
             try? await Task.sleep(for: .seconds(1))
+        }
+    }
+
+    private static func runBattery(link: SerialDeckLink) async {
+        while !Task.isCancelled {
+            if let percent = MacBatteryReader.readPercent() {
+                link.send("BATTERY \(percent)")
+            }
+            try? await Task.sleep(for: .seconds(30))
         }
     }
 

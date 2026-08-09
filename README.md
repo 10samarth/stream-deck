@@ -7,7 +7,7 @@ macOS applications and websites through USB HID keyboard input.
 The interface provides four pages of touch targets, flicker-free
 page navigation, one action per physical tap, an on-device Pomodoro timer, and
 persistent screen-brightness and idle-power settings. A macOS companion can
-also supply live clock, CPU, RAM, volume, and weather data to an on-device
+also supply live clock, CPU, RAM, volume, Mac battery, and weather data to an on-device
 dashboard over the same USB cable.
 
 ## Hardware
@@ -32,7 +32,7 @@ board pin assignments are centralized in `DeckConfig.h`.
 - Wake instantly on touch without accidentally triggering a deck action
 - Navigate between pages with horizontal swipes
 - Render RGB565 icons from generated, flash-resident bitmap data
-- Show live macOS CPU, RAM, system volume, local time, and weather
+- Show live macOS CPU, RAM, system volume, battery, local time, and weather
 - Adjust macOS output volume from the dashboard
 
 ## Software requirements
@@ -78,16 +78,14 @@ The Dashboard button is on the fourth page beside Settings. The dashboard uses
 four dedicated full-screen widget pages instead of fitting every value onto one
 screen. Swipe horizontally between:
 
-- a Casio-inspired digital LCD clock with seconds and AM/PM
+- a digital LCD clock with day, date, battery, and temperature status
 - animated CPU and RAM gauges with a scrolling history graph
 - an animated macOS output-volume dial with mute and volume controls
 - an animated weather illustration and current conditions
 
 Swipe down on any widget page to return to the deck. Animations are non-blocking
-and redraw only the
-regions that change. The connection indicator is green while live host updates
-are arriving and amber when the companion is disconnected. Individual widgets
-show unavailable or stale states instead of retaining old readings forever.
+and redraw only the regions that change. The clock shows unavailable markers
+for stale battery or weather readings.
 
 ## macOS live-widget companion
 
@@ -152,7 +150,7 @@ The backlight uses 20 kHz PWM to avoid visible rolling bands at reduced levels.
 | `DeckUI.h/.cpp` | Page drawing, navigation, and hit testing |
 | `DashboardApp.h/.cpp` | Live-widget dashboard drawing and controls |
 | `HostLink.h/.cpp` | Fixed-buffer USB CDC host-message parser |
-| `LiveData.h/.cpp` | Timestamped clock, metrics, volume, and weather state |
+| `LiveData.h/.cpp` | Timestamped clock, metrics, volume, battery, and weather state |
 | `DisplayPower.h/.cpp` | PWM brightness, saved preferences, idle dim/off, and wake handling |
 | `ActionIds.h` | Stable action identifiers |
 | `MacActions.h/.cpp` | macOS application, shortcut, and URL actions |

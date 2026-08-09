@@ -37,12 +37,10 @@ constexpr uint16_t ORANGE = rgb565(245, 137, 58);
 constexpr uint16_t RED = rgb565(239, 80, 91);
 constexpr uint16_t CLOUD = rgb565(219, 228, 237);
 constexpr uint16_t RAIN = rgb565(82, 177, 247);
-constexpr uint16_t CLOCK_CASE = rgb565(48, 50, 48);
-constexpr uint16_t CLOCK_CASE_EDGE = rgb565(105, 109, 103);
 constexpr uint16_t CLOCK_LCD = rgb565(172, 184, 137);
 constexpr uint16_t CLOCK_LCD_DARK = rgb565(42, 51, 37);
 constexpr uint16_t CLOCK_LCD_GHOST = rgb565(164, 176, 131);
-constexpr uint16_t CLOCK_LABEL = rgb565(205, 208, 201);
+constexpr char DEGREE_SYMBOL = static_cast<char>(247);
 
 constexpr int16_t CONTROL_Y = 187;
 constexpr int16_t CONTROL_HEIGHT = 46;
@@ -114,7 +112,15 @@ uint16_t weatherFrame = 0;
 
 bool clockNeedsStaticDraw = true;
 bool lastClockValid = false;
+uint8_t lastClockHour = 255;
+uint8_t lastClockMinute = 255;
 uint8_t lastClockSecond = 255;
+bool lastClockDateValid = false;
+uint32_t lastClockDateVersion = 0;
+bool lastClockBatteryValid = false;
+uint32_t lastClockBatteryVersion = 0;
+bool lastClockWeatherValid = false;
+uint32_t lastClockWeatherVersion = 0;
 
 uint32_t lastGaugeFrameMs = 0;
 uint32_t lastWeatherFrameMs = 0;
@@ -252,6 +258,42 @@ constexpr uint8_t DIGIT_SEGMENTS[] = {
   0b01101111   // 9: A B C D F G
 };
 
+constexpr const char* WEEKDAY_LABELS[] = {
+  "",
+  "SUN",
+  "MON",
+  "TUE",
+  "WED",
+  "THU",
+  "FRI",
+  "SAT"
+};
+
+constexpr const char* MONTH_LABELS[] = {
+  "",
+  "JAN",
+  "FEB",
+  "MAR",
+  "APR",
+  "MAY",
+  "JUN",
+  "JUL",
+  "AUG",
+  "SEP",
+  "OCT",
+  "NOV",
+  "DEC"
+};
+
+constexpr int16_t CLOCK_TIME_Y = 64;
+constexpr int16_t CLOCK_DIGIT_WIDTH = 52;
+constexpr int16_t CLOCK_DIGIT_HEIGHT = 118;
+constexpr int16_t CLOCK_DIGIT_THICKNESS = 10;
+constexpr int16_t CLOCK_SECONDS_Y = 121;
+constexpr int16_t CLOCK_SECONDS_WIDTH = 31;
+constexpr int16_t CLOCK_SECONDS_HEIGHT = 60;
+constexpr int16_t CLOCK_SECONDS_THICKNESS = 6;
+
 void drawSegment(
   int16_t x,
   int16_t y,
@@ -330,133 +372,269 @@ void drawSevenSegmentDigit(
 }
 
 void drawCasioClockStatic() {
-  display.fillRoundRect(7, 5, 306, 230, 14, CLOCK_CASE);
-  display.drawRoundRect(7, 5, 306, 230, 14, CLOCK_CASE_EDGE);
-  display.drawRoundRect(10, 8, 300, 224, 12, BORDER);
-
-  display.setTextWrap(false);
-  display.setTextColor(CLOCK_LABEL);
-  display.setTextSize(2);
-  display.setCursor(20, 15);
-  display.print("CASIO");
-  display.setTextSize(1);
-  display.setCursor(258, 20);
-  display.print("WR 50M");
-
-  display.fillRoundRect(14, 36, 292, 146, 7, rgb565(25, 27, 25));
-  display.drawRoundRect(14, 36, 292, 146, 7, CLOCK_CASE_EDGE);
-  display.fillRect(20, 42, 280, 134, CLOCK_LCD);
-  display.drawRect(20, 42, 280, 134, CLOCK_LCD_DARK);
-
-  display.setTextColor(CLOCK_LCD_DARK);
-  display.setTextSize(1);
-  display.setCursor(27, 48);
-  display.print("ALM  SIG");
-  display.setCursor(270, 48);
-  display.print("12H");
-
-  centerText("MAC SYNC", 97, 184, 126, 16, 1, CLOCK_LABEL);
-  display.drawFastHLine(24, 218, 92, CLOCK_CASE_EDGE);
-  display.drawFastHLine(204, 218, 92, CLOCK_CASE_EDGE);
-  centerText("DIGITAL", 121, 216, 78, 13, 1, TEXT_MUTED);
+  display.fillScreen(CLOCK_LCD);
 }
 
-void drawCasioTime(const LiveData::Snapshot& state) {
-  constexpr int16_t timeY = 70;
-  constexpr int16_t digitWidth = 40;
-  constexpr int16_t digitHeight = 86;
-  constexpr int16_t digitThickness = 8;
-  constexpr int16_t secondsY = 108;
-  constexpr int16_t secondsWidth = 27;
-  constexpr int16_t secondsHeight = 48;
-  constexpr int16_t secondsThickness = 5;
-
-  display.fillRect(24, 62, 272, 106, CLOCK_LCD);
-  if (!state.clockValid) {
-    centerText("WAITING FOR MAC", 24, 82, 272, 66, 2, CLOCK_LCD_DARK);
-    return;
+void drawClockStatus(const LiveData::Snapshot& state) {
+  display.fillRect(0, 0, DeckConfig::SCREEN_WIDTH, 28, CLOCK_LCD);
+  display.setTextWrap(false);
+  display.setTextColor(CLOCK_LCD_DARK);
+  display.setTextSize(2);
+  if (state.dateValid) {
+    char date[16];
+    snprintf(
+      date,
+      sizeof(date),
+      "%s %s %02u",
+      WEEKDAY_LABELS[state.weekday],
+      MONTH_LABELS[state.month],
+      static_cast<unsigned int>(state.day)
+    );
+    display.setCursor(7, 6);
+    display.print(date);
   }
 
-  uint8_t displayHour = state.hour % 12;
+  display.fillRect(0, 197, DeckConfig::SCREEN_WIDTH, 43, CLOCK_LCD);
+  display.setTextWrap(false);
+  display.setTextColor(CLOCK_LCD_DARK);
+  char temperature[12];
+  if (state.weatherValid) {
+    const int16_t rounded = state.temperatureTenths >= 0
+      ? (state.temperatureTenths + 5) / 10
+      : (state.temperatureTenths - 5) / 10;
+    snprintf(
+      temperature,
+      sizeof(temperature),
+      "%d%c%c",
+      static_cast<int>(rounded),
+      DEGREE_SYMBOL,
+      state.temperatureUnit
+    );
+  } else {
+    snprintf(temperature, sizeof(temperature), "--");
+  }
+  display.setTextSize(2);
+  display.setCursor(8, 213);
+  display.print(temperature);
+
+  char battery[12];
+  if (state.batteryValid) {
+    snprintf(
+      battery,
+      sizeof(battery),
+      "%u%%",
+      static_cast<unsigned int>(state.batteryPercent)
+    );
+  } else {
+    snprintf(battery, sizeof(battery), "--");
+  }
+  int16_t boundsX;
+  int16_t boundsY;
+  uint16_t textWidth;
+  uint16_t textHeight;
+  display.getTextBounds(
+    battery,
+    0,
+    0,
+    &boundsX,
+    &boundsY,
+    &textWidth,
+    &textHeight
+  );
+  display.setCursor(312 - static_cast<int16_t>(textWidth), 213);
+  display.print(battery);
+}
+
+uint8_t clockDisplayHour(uint8_t hour) {
+  uint8_t displayHour = hour % 12;
   if (displayHour == 0) {
     displayHour = 12;
   }
-  drawSevenSegmentDigit(
-    26,
-    timeY,
-    digitWidth,
-    digitHeight,
-    digitThickness,
-    displayHour >= 10 ? displayHour / 10 : -1
-  );
-  drawSevenSegmentDigit(
-    72,
-    timeY,
-    digitWidth,
-    digitHeight,
-    digitThickness,
-    displayHour % 10
-  );
+  return displayHour;
+}
 
-  const uint16_t colonColor = state.second % 2 == 0
+void drawClockColon(uint8_t second) {
+  const uint16_t colonColor = second % 2 == 0
     ? CLOCK_LCD_DARK
     : CLOCK_LCD_GHOST;
-  display.fillRect(118, 94, 8, 8, colonColor);
-  display.fillRect(118, 126, 8, 8, colonColor);
+  display.fillRect(115, 91, 10, 10, colonColor);
+  display.fillRect(115, 145, 10, 10, colonColor);
+}
 
-  drawSevenSegmentDigit(
-    132,
-    timeY,
-    digitWidth,
-    digitHeight,
-    digitThickness,
-    state.minute / 10
-  );
-  drawSevenSegmentDigit(
-    178,
-    timeY,
-    digitWidth,
-    digitHeight,
-    digitThickness,
-    state.minute % 10
-  );
+void drawClockHour(uint8_t hour, bool force) {
+  const uint8_t current = clockDisplayHour(hour);
+  const uint8_t previous = lastClockHour <= 23
+    ? clockDisplayHour(lastClockHour)
+    : 0;
+  const int8_t currentTens = current >= 10 ? current / 10 : -1;
+  const int8_t previousTens = previous >= 10 ? previous / 10 : -1;
 
-  display.setTextColor(CLOCK_LCD_DARK);
-  display.setTextSize(1);
-  display.setCursor(238, 70);
-  display.print(state.hour < 12 ? "AM" : "PM");
+  if (force || currentTens != previousTens) {
+    drawSevenSegmentDigit(
+      2,
+      CLOCK_TIME_Y,
+      CLOCK_DIGIT_WIDTH,
+      CLOCK_DIGIT_HEIGHT,
+      CLOCK_DIGIT_THICKNESS,
+      currentTens
+    );
+  }
+  if (force || current % 10 != previous % 10) {
+    drawSevenSegmentDigit(
+      58,
+      CLOCK_TIME_Y,
+      CLOCK_DIGIT_WIDTH,
+      CLOCK_DIGIT_HEIGHT,
+      CLOCK_DIGIT_THICKNESS,
+      current % 10
+    );
+  }
 
-  drawSevenSegmentDigit(
-    237,
-    secondsY,
-    secondsWidth,
-    secondsHeight,
-    secondsThickness,
-    state.second / 10
-  );
-  drawSevenSegmentDigit(
-    269,
-    secondsY,
-    secondsWidth,
-    secondsHeight,
-    secondsThickness,
-    state.second % 10
-  );
+  const bool periodChanged =
+    lastClockHour > 23 ||
+    (hour < 12) != (lastClockHour < 12);
+  if (force || periodChanged) {
+    display.fillRect(246, 78, 30, 14, CLOCK_LCD);
+    display.setTextColor(CLOCK_LCD_DARK);
+    display.setTextSize(1);
+    display.setCursor(248, 82);
+    display.print(hour < 12 ? "AM" : "PM");
+  }
+}
+
+void drawClockMinute(uint8_t minute, bool force) {
+  if (
+    force ||
+    lastClockMinute > 59 ||
+    minute / 10 != lastClockMinute / 10
+  ) {
+    drawSevenSegmentDigit(
+      131,
+      CLOCK_TIME_Y,
+      CLOCK_DIGIT_WIDTH,
+      CLOCK_DIGIT_HEIGHT,
+      CLOCK_DIGIT_THICKNESS,
+      minute / 10
+    );
+  }
+  if (
+    force ||
+    lastClockMinute > 59 ||
+    minute % 10 != lastClockMinute % 10
+  ) {
+    drawSevenSegmentDigit(
+      187,
+      CLOCK_TIME_Y,
+      CLOCK_DIGIT_WIDTH,
+      CLOCK_DIGIT_HEIGHT,
+      CLOCK_DIGIT_THICKNESS,
+      minute % 10
+    );
+  }
+}
+
+void drawClockSeconds(uint8_t second, bool force) {
+  if (
+    force ||
+    lastClockSecond > 59 ||
+    second / 10 != lastClockSecond / 10
+  ) {
+    drawSevenSegmentDigit(
+      247,
+      CLOCK_SECONDS_Y,
+      CLOCK_SECONDS_WIDTH,
+      CLOCK_SECONDS_HEIGHT,
+      CLOCK_SECONDS_THICKNESS,
+      second / 10
+    );
+  }
+  if (
+    force ||
+    lastClockSecond > 59 ||
+    second % 10 != lastClockSecond % 10
+  ) {
+    drawSevenSegmentDigit(
+      285,
+      CLOCK_SECONDS_Y,
+      CLOCK_SECONDS_WIDTH,
+      CLOCK_SECONDS_HEIGHT,
+      CLOCK_SECONDS_THICKNESS,
+      second % 10
+    );
+  }
+}
+
+void drawCasioTime(const LiveData::Snapshot& state) {
+  display.fillRect(0, 49, DeckConfig::SCREEN_WIDTH, 148, CLOCK_LCD);
+  if (!state.clockValid) {
+    centerText(
+      "WAITING FOR MAC",
+      0,
+      66,
+      DeckConfig::SCREEN_WIDTH,
+      116,
+      2,
+      CLOCK_LCD_DARK
+    );
+    return;
+  }
+
+  drawClockHour(state.hour, true);
+  drawClockMinute(state.minute, true);
+  drawClockSeconds(state.second, true);
+  drawClockColon(state.second);
+}
+
+void updateCasioTime(const LiveData::Snapshot& state) {
+  drawClockHour(state.hour, false);
+  drawClockMinute(state.minute, false);
+  drawClockSeconds(state.second, false);
+  if (state.second != lastClockSecond) {
+    drawClockColon(state.second);
+  }
 }
 
 void drawClockPage(const LiveData::Snapshot& state) {
+  const bool statusChanged =
+    state.dateValid != lastClockDateValid ||
+    state.dateVersion != lastClockDateVersion ||
+    state.batteryValid != lastClockBatteryValid ||
+    state.batteryVersion != lastClockBatteryVersion ||
+    state.weatherValid != lastClockWeatherValid ||
+    state.weatherVersion != lastClockWeatherVersion;
+
   if (clockNeedsStaticDraw) {
     drawCasioClockStatic();
     drawCasioTime(state);
+    drawClockStatus(state);
     clockNeedsStaticDraw = false;
-  } else if (
-    state.clockValid != lastClockValid ||
-    state.second != lastClockSecond
-  ) {
-    drawCasioTime(state);
+  } else {
+    if (state.clockValid != lastClockValid) {
+      drawCasioTime(state);
+    } else if (
+      state.clockValid &&
+      (
+        state.hour != lastClockHour ||
+        state.minute != lastClockMinute ||
+        state.second != lastClockSecond
+      )
+    ) {
+      updateCasioTime(state);
+    }
+    if (statusChanged) {
+      drawClockStatus(state);
+    }
   }
   lastClockValid = state.clockValid;
+  lastClockHour = state.hour;
+  lastClockMinute = state.minute;
   lastClockSecond = state.second;
+  lastClockDateValid = state.dateValid;
+  lastClockDateVersion = state.dateVersion;
+  lastClockBatteryValid = state.batteryValid;
+  lastClockBatteryVersion = state.batteryVersion;
+  lastClockWeatherValid = state.weatherValid;
+  lastClockWeatherVersion = state.weatherVersion;
 }
 
 void appendMetricSample(uint16_t cpu, uint16_t ram) {
@@ -993,8 +1171,9 @@ void drawWeatherInfo(const LiveData::Snapshot& state) {
   snprintf(
     temperature,
     sizeof(temperature),
-    "%d %c",
+    "%d%c%c",
     static_cast<int>(rounded),
+    DEGREE_SYMBOL,
     state.temperatureUnit
   );
   centerText(
