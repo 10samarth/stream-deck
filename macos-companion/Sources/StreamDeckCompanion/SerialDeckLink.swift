@@ -3,13 +3,19 @@ import Foundation
 
 final class SerialDeckLink: @unchecked Sendable {
     private let requestedPath: String?
+    private let stateHandler: @Sendable (DeckConnectionState) -> Void
     private let lock = NSLock()
     private var fileDescriptor: Int32 = -1
     private var connectedPath: String?
     private var lastSearch = Date.distantPast
 
-    init(requestedPath: String?) {
+    init(
+        requestedPath: String?,
+        stateHandler: @escaping @Sendable (DeckConnectionState) -> Void
+    ) {
         self.requestedPath = requestedPath
+        self.stateHandler = stateHandler
+        stateHandler(.searching)
     }
 
     deinit {
@@ -18,25 +24,60 @@ final class SerialDeckLink: @unchecked Sendable {
         lock.unlock()
     }
 
-    func send(_ line: String) {
+    @discardableResult
+    func send(_ line: String) -> Bool {
         lock.lock()
         defer { lock.unlock() }
 
         guard connectIfNeededLocked() else {
-            return
+            return false
         }
 
+        return writeLineLocked(line)
+    }
+
+    @discardableResult
+    func send(lines: [String]) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+
+        guard connectIfNeededLocked() else {
+            return false
+        }
+
+        for line in lines where !writeLineLocked(line) {
+            return false
+        }
+        return true
+    }
+
+    private func writeLineLocked(_ line: String) -> Bool {
         let payload = Data((line + "\n").utf8)
-        let written = payload.withUnsafeBytes { buffer -> Int in
-            guard let baseAddress = buffer.baseAddress else { return 0 }
-            return Darwin.write(fileDescriptor, baseAddress, buffer.count)
-        }
+        var offset = 0
+        while offset < payload.count {
+            let written = payload.withUnsafeBytes { buffer -> Int in
+                guard let baseAddress = buffer.baseAddress else { return -1 }
+                return Darwin.write(
+                    fileDescriptor,
+                    baseAddress.advanced(by: offset),
+                    buffer.count - offset
+                )
+            }
 
-        if written != payload.count {
-            let path = connectedPath ?? "USB device"
-            disconnectLocked()
-            fputs("Disconnected from \(path).\n", stderr)
+            if written <= 0 {
+                disconnectLocked()
+                stateHandler(.searching)
+                return false
+            }
+            offset += written
         }
+        return true
+    }
+
+    func disconnect() {
+        lock.lock()
+        disconnectLocked()
+        lock.unlock()
     }
 
     private func connectIfNeededLocked() -> Bool {
@@ -62,7 +103,7 @@ final class SerialDeckLink: @unchecked Sendable {
         _ = fcntl(descriptor, F_SETFL, 0)
         fileDescriptor = descriptor
         connectedPath = path
-        print("Connected to \(path)")
+        stateHandler(.connected(path))
         return true
     }
 

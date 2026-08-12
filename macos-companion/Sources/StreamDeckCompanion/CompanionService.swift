@@ -1,0 +1,152 @@
+import Foundation
+
+enum DeckConnectionState: Equatable, Sendable {
+    case searching
+    case connected(String)
+    case stopped
+}
+
+enum CompanionEvent: Sendable {
+    case connectionChanged(DeckConnectionState)
+    case telemetrySent(Date)
+    case weatherFailed(String)
+    case deckConfigurationSent(Date)
+    case deckConfigurationFailed
+}
+
+final class CompanionService: @unchecked Sendable {
+    typealias EventHandler = @Sendable (CompanionEvent) -> Void
+
+    private let configuration: CompanionConfiguration
+    private let eventHandler: EventHandler
+    private let link: SerialDeckLink
+    private let lock = NSLock()
+    private var tasks: [Task<Void, Never>] = []
+
+    init(
+        configuration: CompanionConfiguration,
+        eventHandler: @escaping EventHandler
+    ) {
+        self.configuration = configuration
+        self.eventHandler = eventHandler
+        link = SerialDeckLink(
+            requestedPath: configuration.portPath,
+            stateHandler: { state in
+                eventHandler(.connectionChanged(state))
+            }
+        )
+    }
+
+    func start() {
+        lock.lock()
+        guard tasks.isEmpty else {
+            lock.unlock()
+            return
+        }
+        tasks = [
+            Task.detached { [self] in await runTelemetry() },
+            Task.detached { [self] in await runBattery() },
+            Task.detached { [self] in await runWeather() }
+        ]
+        lock.unlock()
+    }
+
+    func stop() {
+        lock.lock()
+        let runningTasks = tasks
+        tasks.removeAll()
+        lock.unlock()
+
+        runningTasks.forEach { $0.cancel() }
+        link.disconnect()
+        eventHandler(.connectionChanged(.stopped))
+    }
+
+    func sendDeckConfiguration(_ buttonLines: [String]) {
+        Task.detached { [self] in
+            let lines = ["CONFIG BEGIN 1"] + buttonLines + ["CONFIG COMMIT"]
+            if link.send(lines: lines) {
+                eventHandler(.deckConfigurationSent(Date()))
+            } else {
+                eventHandler(.deckConfigurationFailed)
+            }
+        }
+    }
+
+    private func runTelemetry() async {
+        let metrics = SystemMetricsSampler()
+        let calendar = Calendar.current
+
+        while !Task.isCancelled {
+            let components = calendar.dateComponents(
+                [.weekday, .month, .day, .hour, .minute, .second],
+                from: Date()
+            )
+            var sent = false
+            if let hour = components.hour,
+               let minute = components.minute,
+               let second = components.second {
+                sent = link.send("TIME \(hour) \(minute) \(second)") || sent
+            }
+            if let weekday = components.weekday,
+               let month = components.month,
+               let day = components.day {
+                sent = link.send("DATE \(weekday) \(month) \(day)") || sent
+            }
+
+            if let reading = metrics.sample() {
+                let cpuTenths = Int((reading.cpuPercent * 10).rounded())
+                let ramTenths = Int((reading.ramPercent * 10).rounded())
+                sent = link.send("METRICS \(cpuTenths) \(ramTenths)") || sent
+            }
+
+            if let volume = SystemVolumeReader.read() {
+                sent = link.send(
+                    "VOLUME \(volume.percent) \(volume.muted ? 1 : 0)"
+                ) || sent
+            }
+
+            if sent {
+                eventHandler(.telemetrySent(Date()))
+            }
+            try? await Task.sleep(for: .seconds(1))
+        }
+    }
+
+    private func runBattery() async {
+        while !Task.isCancelled {
+            if let percent = MacBatteryReader.readPercent() {
+                _ = link.send("BATTERY \(percent)")
+            }
+            try? await Task.sleep(for: .seconds(30))
+        }
+    }
+
+    private func runWeather() async {
+        guard let latitude = configuration.latitude,
+              let longitude = configuration.longitude else {
+            return
+        }
+
+        let client = WeatherClient(
+            latitude: latitude,
+            longitude: longitude,
+            unit: configuration.temperatureUnit
+        )
+        while !Task.isCancelled {
+            do {
+                let reading = try await client.fetch()
+                _ = link.send(
+                    "WEATHER \(reading.temperatureTenths) " +
+                    "\(reading.unit.protocolValue) \(reading.code) " +
+                    reading.description
+                )
+            } catch is CancellationError {
+                return
+            } catch {
+                eventHandler(.weatherFailed(error.localizedDescription))
+            }
+            try? await Task.sleep(for: .seconds(900))
+        }
+    }
+}

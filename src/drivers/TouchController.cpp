@@ -2,7 +2,7 @@
 
 #include <Wire.h>
 
-#include "DeckConfig.h"
+#include "../config/DeckConfig.h"
 
 namespace TouchController {
 

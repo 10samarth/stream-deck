@@ -3,7 +3,7 @@
 #include <Arduino.h>
 #include <USBHIDKeyboard.h>
 
-#include "Hardware.h"
+#include "../core/Hardware.h"
 
 namespace {
 
@@ -93,7 +93,28 @@ void run(ActionId action) {
     case ACTION_SETTINGS:
     case ACTION_DASHBOARD:
     case ACTION_NONE:
+    case ACTION_CUSTOM_APP:
+    case ACTION_CUSTOM_URL:
       // This action is handled on-device by DeckUI.
+      break;
+  }
+}
+
+void run(const DeckAction& action) {
+  switch (action.kind) {
+    case ACTION_KIND_OPEN_APP:
+      openMacApp(action.target);
+      break;
+
+    case ACTION_KIND_OPEN_URL:
+      openURLInFirefox(action.target);
+      break;
+
+    case ACTION_KIND_NONE:
+    case ACTION_KIND_POMODORO:
+    case ACTION_KIND_SETTINGS:
+    case ACTION_KIND_DASHBOARD:
+      // These actions are handled on-device by DeckUI.
       break;
   }
 }

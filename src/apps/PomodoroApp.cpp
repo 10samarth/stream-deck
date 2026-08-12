@@ -2,8 +2,8 @@
 
 #include <Adafruit_ILI9341.h>
 
-#include "DeckConfig.h"
-#include "Hardware.h"
+#include "../config/DeckConfig.h"
+#include "../core/Hardware.h"
 
 namespace {
 

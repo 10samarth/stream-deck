@@ -2,7 +2,7 @@
 
 #include <Preferences.h>
 
-#include "DeckConfig.h"
+#include "../config/DeckConfig.h"
 
 namespace {
 

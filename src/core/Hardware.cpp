@@ -2,7 +2,7 @@
 
 #include <SPI.h>
 
-#include "DeckConfig.h"
+#include "../config/DeckConfig.h"
 
 Adafruit_ILI9341 display(
   &SPI,

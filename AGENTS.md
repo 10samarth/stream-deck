@@ -12,14 +12,17 @@ Keep the sketch modular. Do not move all implementation back into
 ## Source layout
 
 - `stream-deck.ino`: Arduino lifecycle, hardware startup order, and main loop.
-- `DeckConfig.h`: pin assignments and display geometry.
-- `Hardware.h/.cpp`: shared display and USB keyboard instances.
-- `TouchController.h/.cpp`: touch-controller initialization, detection, and reads.
-- `DeckUI.h/.cpp`: page layout, drawing, navigation, and touch hit testing.
-- `ActionIds.h`: stable action identifiers shared by UI and action execution.
-- `MacActions.h/.cpp`: macOS shortcuts, Spotlight application launching, and URLs.
-- `*_icon.h`: generated RGB565 icon and transparency-mask data.
-- `png_to_rgb565.py`: icon conversion utility.
+- `src/config/`: pin assignments, display geometry, and compile-time settings.
+- `src/core/`: shared display and USB keyboard instances.
+- `src/drivers/`: touch-controller and display-power hardware integration.
+- `src/ui/`: main deck layout, drawing, navigation, and touch hit testing.
+- `src/apps/`: self-contained dashboard, Pomodoro, and settings screens.
+- `src/actions/`: stable action identifiers and macOS action execution.
+- `src/services/`: host communication and timestamped live-data state.
+- `src/assets/icons/`: generated RGB565 icon and transparency-mask data.
+- `assets/icons/`: editable icon source PNGs.
+- `tools/png_to_rgb565.py`: icon conversion utility.
+- `macos-companion/`: native Swift telemetry and weather companion.
 
 Put new behavior in the module that owns the responsibility. Keep the `.ino`
 file limited to orchestration.
@@ -57,7 +60,7 @@ surface when the project applies rotation `3`.
 | Touch reset | GPIO18 | Active low |
 | Touch interrupt | GPIO17 | Active low; configured as input with pull-up |
 
-Keep these definitions centralized in `DeckConfig.h`. The display is constructed
+Keep these definitions centralized in `src/config/DeckConfig.h`. The display is constructed
 with no software-controlled reset pin because LCD reset is shared with the
 ESP32-S3 reset line.
 
@@ -95,17 +98,17 @@ Preserve these values unless the user explicitly requests a hardware change:
 - Preserve existing HID delays unless testing demonstrates that macOS reliably
   accepts shorter timings.
 
-Pin assignments and screen dimensions belong in `DeckConfig.h`. Avoid scattering
+Pin assignments and screen dimensions belong in `src/config/DeckConfig.h`. Avoid scattering
 hardware constants through implementation files.
 
 ## Adding or changing buttons
 
 When adding an action:
 
-1. Add its identifier to `ActionIds.h` without renumbering existing actions.
-2. Add its background color and icon drawing case in `DeckUI.cpp`.
-3. Place it in `PAGE_ACTIONS` in `DeckUI.cpp`.
-4. Add its behavior to `MacActions::run()`.
+1. Add its identifier to `src/actions/ActionIds.h` without renumbering existing actions.
+2. Add its background color and icon drawing case in `src/ui/DeckUI.cpp`.
+3. Place it in `PAGE_ACTIONS` in `src/ui/DeckUI.cpp`.
+4. Add its behavior to `MacActions::run()` in `src/actions/MacActions.cpp`.
 5. Add or generate the corresponding `*_icon.h` if required.
 
 Keep `PAGE_ACTIONS`, `PAGE_COUNT`, and the physical button layout consistent.
@@ -139,6 +142,7 @@ and hardware test remain outstanding.
 
 ## Editing generated assets
 
-Do not hand-edit the large bitmap arrays in `*_icon.h`. Update the source PNG and
-regenerate the header with `png_to_rgb565.py`, then verify its dimensions and
+Do not hand-edit the large bitmap arrays in `src/assets/icons/*_icon.h`. Update
+the source PNG in `assets/icons/` and regenerate the header with
+`tools/png_to_rgb565.py`, then verify its dimensions and
 mask visually on the device.

@@ -1,0 +1,215 @@
+import Combine
+import Foundation
+import ServiceManagement
+
+enum DeckConfigurationSyncState: Equatable {
+    case waiting
+    case syncing
+    case synced(Date)
+}
+
+@MainActor
+final class CompanionController: ObservableObject {
+    private enum Key {
+        static let automaticPort = "automaticPort"
+        static let portPath = "portPath"
+        static let weatherEnabled = "weatherEnabled"
+        static let latitude = "latitude"
+        static let longitude = "longitude"
+        static let temperatureUnit = "temperatureUnit"
+        static let deckButtons = "deckButtons"
+    }
+
+    @Published var automaticPort: Bool
+    @Published var portPath: String
+    @Published var weatherEnabled: Bool
+    @Published var latitude: String
+    @Published var longitude: String
+    @Published var temperatureUnit: TemperatureUnit
+    @Published var deckButtons: [DeckButtonConfiguration]
+    @Published private(set) var connectionState = DeckConnectionState.searching
+    @Published private(set) var lastTelemetryDate: Date?
+    @Published private(set) var errorMessage: String?
+    @Published private(set) var launchAtLoginEnabled: Bool
+    @Published private(set) var deckConfigurationSyncState =
+        DeckConfigurationSyncState.waiting
+
+    private let defaults: UserDefaults
+    private var service: CompanionService?
+    private var serviceID = UUID()
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        defaults.register(defaults: [
+            Key.automaticPort: true,
+            Key.weatherEnabled: false,
+            Key.temperatureUnit: TemperatureUnit.celsius.rawValue
+        ])
+        automaticPort = defaults.bool(forKey: Key.automaticPort)
+        portPath = defaults.string(forKey: Key.portPath) ?? ""
+        weatherEnabled = defaults.bool(forKey: Key.weatherEnabled)
+        latitude = defaults.string(forKey: Key.latitude) ?? ""
+        longitude = defaults.string(forKey: Key.longitude) ?? ""
+        temperatureUnit = TemperatureUnit(
+            rawValue: defaults.string(forKey: Key.temperatureUnit) ?? ""
+        ) ?? .celsius
+        deckButtons = Self.loadDeckButtons(from: defaults)
+        launchAtLoginEnabled = SMAppService.mainApp.status == .enabled
+
+        restart()
+    }
+
+    func saveAndRestart() {
+        do {
+            let configuration = try currentConfiguration()
+            defaults.set(automaticPort, forKey: Key.automaticPort)
+            defaults.set(portPath, forKey: Key.portPath)
+            defaults.set(weatherEnabled, forKey: Key.weatherEnabled)
+            defaults.set(latitude, forKey: Key.latitude)
+            defaults.set(longitude, forKey: Key.longitude)
+            defaults.set(temperatureUnit.rawValue, forKey: Key.temperatureUnit)
+            errorMessage = nil
+            start(configuration: configuration)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func restart() {
+        do {
+            let configuration = try currentConfiguration()
+            errorMessage = nil
+            start(configuration: configuration)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func setLaunchAtLogin(_ enabled: Bool) {
+        do {
+            if enabled {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+            launchAtLoginEnabled = SMAppService.mainApp.status == .enabled
+            errorMessage = nil
+        } catch {
+            launchAtLoginEnabled = SMAppService.mainApp.status == .enabled
+            errorMessage = "Could not update launch at login: \(error.localizedDescription)"
+        }
+    }
+
+    func saveAndSyncDeckButtons() {
+        do {
+            let lines = try deckConfigurationLines()
+            let data = try JSONEncoder().encode(deckButtons)
+            defaults.set(data, forKey: Key.deckButtons)
+            errorMessage = nil
+            deckConfigurationSyncState = .syncing
+            service?.sendDeckConfiguration(lines)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func restoreDefaultDeckButtons() {
+        deckButtons = DeckButtonConfiguration.defaults
+    }
+
+    func dismissError() {
+        errorMessage = nil
+    }
+
+    private func currentConfiguration() throws -> CompanionConfiguration {
+        try CompanionConfiguration.validated(
+            automaticPort: automaticPort,
+            portPath: portPath,
+            weatherEnabled: weatherEnabled,
+            latitude: latitude,
+            longitude: longitude,
+            temperatureUnit: temperatureUnit
+        )
+    }
+
+    private func start(configuration: CompanionConfiguration) {
+        let newServiceID = UUID()
+        serviceID = newServiceID
+        service?.stop()
+        connectionState = .searching
+        lastTelemetryDate = nil
+        deckConfigurationSyncState = .waiting
+
+        let newService = CompanionService(configuration: configuration) {
+            [weak self] event in
+            Task { @MainActor [weak self] in
+                self?.handle(event, serviceID: newServiceID)
+            }
+        }
+        service = newService
+        newService.start()
+    }
+
+    private func handle(_ event: CompanionEvent, serviceID: UUID) {
+        guard self.serviceID == serviceID, service != nil else { return }
+        switch event {
+        case .connectionChanged(let state):
+            connectionState = state
+            switch state {
+            case .connected:
+                if deckConfigurationSyncState != .syncing {
+                    syncDeckButtons()
+                }
+            case .searching, .stopped:
+                deckConfigurationSyncState = .waiting
+            }
+        case .telemetrySent(let date):
+            lastTelemetryDate = date
+        case .weatherFailed(let message):
+            errorMessage = "Weather update failed: \(message)"
+        case .deckConfigurationSent(let date):
+            deckConfigurationSyncState = .synced(date)
+        case .deckConfigurationFailed:
+            deckConfigurationSyncState = .waiting
+        }
+    }
+
+    private func syncDeckButtons() {
+        do {
+            let lines = try deckConfigurationLines()
+            deckConfigurationSyncState = .syncing
+            service?.sendDeckConfiguration(lines)
+        } catch {
+            deckConfigurationSyncState = .waiting
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func deckConfigurationLines() throws -> [String] {
+        guard deckButtons.count == 16,
+              deckButtons.enumerated().allSatisfy({ $0.offset == $0.element.slot }) else {
+            throw DeckButtonConfigurationError.invalid(
+                "The deck profile must contain all 16 buttons in order."
+            )
+        }
+        return try deckButtons.map { try $0.protocolLine() }
+    }
+
+    private static func loadDeckButtons(
+        from defaults: UserDefaults
+    ) -> [DeckButtonConfiguration] {
+        guard let data = defaults.data(forKey: Key.deckButtons),
+              let buttons = try? JSONDecoder().decode(
+                [DeckButtonConfiguration].self,
+                from: data
+              ),
+              buttons.count == 16,
+              buttons.enumerated().allSatisfy({
+                $0.offset == $0.element.slot &&
+                (try? $0.element.protocolLine()) != nil
+              }) else {
+            return DeckButtonConfiguration.defaults
+        }
+        return buttons
+    }
+}

@@ -1,8 +1,15 @@
-from PIL import Image
 import sys
+from pathlib import Path
+
+from PIL import Image
+
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+GENERATED_ICON_DIR = PROJECT_ROOT / "src" / "assets" / "icons"
 
 def rgb888_to_rgb565(r, g, b):
     return ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3)
+
 
 def make_identifier(name):
     out = []
@@ -16,10 +23,15 @@ def make_identifier(name):
         ident = '_' + ident
     return ident
 
+
 def convert_image(path, array_name):
     image = Image.open(path).convert("RGBA")
     width, height = image.size
-    pixels = list(image.getdata())
+    if hasattr(image, "get_flattened_data"):
+        pixels = image.get_flattened_data()
+    else:
+        # Pillow versions before 12 expose the same data through getdata().
+        pixels = image.getdata()
 
     rgb565 = []
     mask_bytes = []
@@ -72,15 +84,16 @@ def convert_image(path, array_name):
     lines.append("")
     lines.append(f"#endif // {guard}")
 
-    output_path = f"{array_name}.h"
-    with open(output_path, "w") as f:
-        f.write("\n".join(lines))
+    GENERATED_ICON_DIR.mkdir(parents=True, exist_ok=True)
+    output_path = GENERATED_ICON_DIR / f"{array_name}.h"
+    output_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-    print(f"Generated {output_path}")
+    print(f"Generated {output_path.relative_to(PROJECT_ROOT)}")
+
 
 if __name__ == "__main__":
     if len(sys.argv) != 3:
-        print("Usage: python3 png_to_rgb565.py input.png array_name")
+        print("Usage: python3 tools/png_to_rgb565.py input.png array_name")
         sys.exit(1)
 
     convert_image(sys.argv[1], sys.argv[2])

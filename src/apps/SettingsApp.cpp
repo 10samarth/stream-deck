@@ -2,9 +2,9 @@
 
 #include <Adafruit_ILI9341.h>
 
-#include "DeckConfig.h"
-#include "DisplayPower.h"
-#include "Hardware.h"
+#include "../config/DeckConfig.h"
+#include "../core/Hardware.h"
+#include "../drivers/DisplayPower.h"
 
 namespace {
 

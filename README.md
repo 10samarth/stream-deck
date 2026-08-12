@@ -19,13 +19,15 @@ dashboard over the same USB cable.
 - USB-C connection to a Mac
 
 The sketch rotates the display into a logical 320 x 240 landscape layout. All
-board pin assignments are centralized in `DeckConfig.h`.
+board pin assignments are centralized in `src/config/DeckConfig.h`.
 
 ## Features
 
 - Launch Firefox, ChatGPT, Visual Studio Code, GitHub Desktop, Slack, Outlook,
   and Chrome through Spotlight
 - Open LeetCode, YouTube, and YouTube Music in Firefox
+- Configure all 16 deck slots from the native macOS companion, including custom
+  app names, website URLs, labels, icons, and colors
 - Run a 25/5/15-minute Pomodoro timer directly on the deck
 - Adjust backlight brightness and automatic dim/screen-off behavior on-device
 - Enable an always-on display mode when automatic dimming is not wanted
@@ -89,31 +91,37 @@ for stale battery or weather readings.
 
 ## macOS live-widget companion
 
-Build the native Swift companion:
+The companion is a native macOS app with saved settings, live connection
+status, automatic USB reconnection, weather configuration, and an optional
+launch-at-login setting. Build the standalone `.app` bundle:
 
 ```sh
 cd macos-companion
-swift build -c release
+./build-app.sh
 ```
 
-Run it without weather:
+The app is created at:
 
-```sh
-.build/release/stream-deck-companion
+```text
+macos-companion/.build/Stream Deck Companion.app
 ```
 
-To enable weather, supply coordinates and a temperature unit. Coordinates are
-not inferred, stored by the firmware, or committed to this repository:
+Double-click it, optionally move it into `Applications`, and configure weather
+and deck buttons from its window. The **Deck Buttons** screen presents the same
+four pages and four positions used by the touchscreen. Select a position, apply
+a preset or choose an action, then edit its label, application name or URL,
+icon, and color. Click **Save & Send to Deck** to apply the complete layout.
 
-```sh
-.build/release/stream-deck-companion \
-  --latitude 37.7749 \
-  --longitude -122.4194 \
-  --temperature-unit fahrenheit
-```
+The firmware stores the received profile in non-volatile storage, so configured
+buttons continue to work when the companion is closed. The companion also
+resends its saved profile whenever the deck reconnects. Custom applications are
+opened by their macOS display name through Spotlight; custom websites open in
+Firefox, matching the existing URL actions.
 
-The companion automatically reconnects to the first `/dev/cu.usbmodem*`
-device. See `macos-companion/README.md` for all options.
+Weather coordinates are not inferred, stored by the firmware, or committed to
+this repository. The companion automatically reconnects to the first
+`/dev/cu.usbmodem*` device unless a specific path is configured. See
+`macos-companion/README.md` for full build and setup instructions.
 
 The Pomodoro screen has four controls:
 
@@ -141,40 +149,45 @@ The backlight uses 20 kHz PWM to avoid visible rolling bands at reduced levels.
 
 ## Project structure
 
-| File | Responsibility |
+The root stays intentionally small. Arduino requires the primary `.ino` file
+to remain in the sketch directory and recursively compiles firmware sources
+under `src/`.
+
+| Path | Responsibility |
 | --- | --- |
 | `stream-deck.ino` | Hardware startup order and Arduino lifecycle |
-| `DeckConfig.h` | Pin assignments and display geometry |
-| `Hardware.h/.cpp` | Shared display and USB keyboard instances |
-| `TouchController.h/.cpp` | FT6336G initialization and coordinate reads |
-| `DeckUI.h/.cpp` | Page drawing, navigation, and hit testing |
-| `DashboardApp.h/.cpp` | Live-widget dashboard drawing and controls |
-| `HostLink.h/.cpp` | Fixed-buffer USB CDC host-message parser |
-| `LiveData.h/.cpp` | Timestamped clock, metrics, volume, battery, and weather state |
-| `DisplayPower.h/.cpp` | PWM brightness, saved preferences, idle dim/off, and wake handling |
-| `ActionIds.h` | Stable action identifiers |
-| `MacActions.h/.cpp` | macOS application, shortcut, and URL actions |
-| `PomodoroApp.h/.cpp` | On-device focus and break timer |
-| `SettingsApp.h/.cpp` | Brightness and advanced idle-power settings UI |
-| `*_icon.h` | Generated RGB565 icon pixels and transparency masks |
-| `png_to_rgb565.py` | PNG-to-header conversion utility |
+| `src/config/` | Board pins, display geometry, and compile-time configuration |
+| `src/core/` | Shared display and USB device instances |
+| `src/drivers/` | Touch input and display-power hardware integration |
+| `src/actions/` | Stable action IDs and macOS action execution |
+| `src/apps/` | Dashboard, Pomodoro, and Settings application screens |
+| `src/services/` | USB host link and live telemetry state |
+| `src/ui/` | Main deck layout, drawing, navigation, and hit testing |
+| `src/assets/icons/` | Generated RGB565 icon headers compiled into firmware |
+| `assets/icons/` | Editable source PNGs for generated icons |
+| `tools/` | Development utilities such as the icon converter |
 | `macos-companion/` | Native Swift telemetry and weather companion |
 
 ## Adding an action
 
-1. Append a stable identifier to `ActionIds.h`; do not renumber existing IDs.
-2. Add the button color and icon drawing case in `DeckUI.cpp`.
+Normal app and website changes no longer require a firmware edit. Use the Deck
+Buttons editor in the macOS companion. The steps below are only for adding a
+new built-in action or bitmap icon to the firmware itself.
+
+1. Append a stable identifier to `src/actions/ActionIds.h`; do not renumber existing IDs.
+2. Add the button color and icon drawing case in `src/ui/DeckUI.cpp`.
 3. Place the action in `PAGE_ACTIONS` and keep the four-button pages consistent.
-4. Add its behavior to `MacActions::run()`.
+4. Add its behavior to `MacActions::run()` in `src/actions/MacActions.cpp`.
 5. Generate and include an icon header if the action needs one.
 
 To regenerate an icon from a PNG:
 
 ```sh
-python3 png_to_rgb565.py icon.png icon_name
+python3 tools/png_to_rgb565.py assets/icons/chatgpt.png chatgpt_icon
 ```
 
-This writes `icon_name.h`. Do not manually edit the generated bitmap arrays.
+This writes `src/assets/icons/chatgpt_icon.h`. Do not manually edit the
+generated bitmap arrays.
 
 ## Pin map
 

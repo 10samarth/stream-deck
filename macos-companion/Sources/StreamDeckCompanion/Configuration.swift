@@ -1,99 +1,71 @@
 import Foundation
 
-enum TemperatureUnit: String {
+enum TemperatureUnit: String, CaseIterable, Identifiable, Sendable {
     case celsius
     case fahrenheit
 
+    var id: Self { self }
     var openMeteoValue: String { rawValue }
     var protocolValue: Character { self == .fahrenheit ? "F" : "C" }
+    var displayName: String { self == .fahrenheit ? "Fahrenheit" : "Celsius" }
 }
 
-struct Configuration {
+struct CompanionConfiguration: Equatable, Sendable {
     let portPath: String?
     let latitude: Double?
     let longitude: Double?
     let temperatureUnit: TemperatureUnit
 
-    static func parse(arguments: [String]) throws -> Configuration {
-        var portPath: String?
-        var latitude: Double?
-        var longitude: Double?
-        var temperatureUnit = TemperatureUnit.celsius
-
-        var index = 1
-        while index < arguments.count {
-            let argument = arguments[index]
-            guard index + 1 < arguments.count else {
-                throw ConfigurationError.missingValue(argument)
-            }
-            let value = arguments[index + 1]
-
-            switch argument {
-            case "--port":
-                portPath = value
-            case "--latitude":
-                guard let parsed = Double(value), (-90...90).contains(parsed) else {
-                    throw ConfigurationError.invalidValue(argument, value)
-                }
-                latitude = parsed
-            case "--longitude":
-                guard let parsed = Double(value), (-180...180).contains(parsed) else {
-                    throw ConfigurationError.invalidValue(argument, value)
-                }
-                longitude = parsed
-            case "--temperature-unit":
-                guard let parsed = TemperatureUnit(rawValue: value.lowercased()) else {
-                    throw ConfigurationError.invalidValue(argument, value)
-                }
-                temperatureUnit = parsed
-            default:
-                throw ConfigurationError.unknownArgument(argument)
-            }
-            index += 2
+    static func validated(
+        automaticPort: Bool,
+        portPath: String,
+        weatherEnabled: Bool,
+        latitude: String,
+        longitude: String,
+        temperatureUnit: TemperatureUnit
+    ) throws -> CompanionConfiguration {
+        let trimmedPort = portPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !automaticPort && trimmedPort.isEmpty {
+            throw ConfigurationError.missingPort
         }
 
-        if (latitude == nil) != (longitude == nil) {
-            throw ConfigurationError.incompleteLocation
+        var parsedLatitude: Double?
+        var parsedLongitude: Double?
+        if weatherEnabled {
+            let trimmedLatitude = latitude.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmedLongitude = longitude.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let value = Double(trimmedLatitude), (-90...90).contains(value) else {
+                throw ConfigurationError.invalidLatitude
+            }
+            parsedLatitude = value
+            guard let value = Double(trimmedLongitude), (-180...180).contains(value) else {
+                throw ConfigurationError.invalidLongitude
+            }
+            parsedLongitude = value
         }
 
-        return Configuration(
-            portPath: portPath,
-            latitude: latitude,
-            longitude: longitude,
+        return CompanionConfiguration(
+            portPath: automaticPort ? nil : trimmedPort,
+            latitude: parsedLatitude,
+            longitude: parsedLongitude,
             temperatureUnit: temperatureUnit
         )
     }
-
-    static let usage = """
-    Usage: stream-deck-companion [options]
-
-      --port /dev/cu.usbmodem...       Use an exact serial device path.
-      --latitude 37.7749                Enable weather for this latitude.
-      --longitude -122.4194             Enable weather for this longitude.
-      --temperature-unit celsius        Use celsius or fahrenheit.
-
-    Without --port, the companion automatically reconnects to the first
-    /dev/cu.usbmodem* device. Weather remains disabled until both coordinates
-    are supplied.
-    """
 }
 
-enum ConfigurationError: Error, CustomStringConvertible {
-    case missingValue(String)
-    case invalidValue(String, String)
-    case unknownArgument(String)
-    case incompleteLocation
+enum ConfigurationError: LocalizedError {
+    case missingPort
+    case invalidLatitude
+    case invalidLongitude
 
-    var description: String {
+    var errorDescription: String? {
         switch self {
-        case .missingValue(let argument):
-            return "Missing value for \(argument)."
-        case .invalidValue(let argument, let value):
-            return "Invalid value '\(value)' for \(argument)."
-        case .unknownArgument(let argument):
-            return "Unknown argument \(argument)."
-        case .incompleteLocation:
-            return "Weather requires both --latitude and --longitude."
+        case .missingPort:
+            return "Enter a serial device path or enable automatic detection."
+        case .invalidLatitude:
+            return "Latitude must be a number from -90 through 90."
+        case .invalidLongitude:
+            return "Longitude must be a number from -180 through 180."
         }
     }
 }

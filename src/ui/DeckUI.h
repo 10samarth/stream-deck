@@ -10,5 +10,6 @@ void beginTouch(int16_t touchX, int16_t touchY);
 void updateTouch(int16_t touchX, int16_t touchY);
 void endTouch();
 void update();
+void configurationChanged();
 
 }  // namespace DeckUI

@@ -6,9 +6,9 @@
 #include <cmath>
 #include <cstring>
 
-#include "DeckConfig.h"
-#include "Hardware.h"
-#include "LiveData.h"
+#include "../config/DeckConfig.h"
+#include "../core/Hardware.h"
+#include "../services/LiveData.h"
 
 namespace {
 

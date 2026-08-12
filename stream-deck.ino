@@ -2,12 +2,13 @@
 
 #include "USB.h"
 
-#include "DeckConfig.h"
-#include "DeckUI.h"
-#include "DisplayPower.h"
-#include "Hardware.h"
-#include "HostLink.h"
-#include "TouchController.h"
+#include "src/actions/ActionConfig.h"
+#include "src/config/DeckConfig.h"
+#include "src/core/Hardware.h"
+#include "src/drivers/DisplayPower.h"
+#include "src/drivers/TouchController.h"
+#include "src/services/HostLink.h"
+#include "src/ui/DeckUI.h"
 
 namespace {
 
@@ -17,6 +18,7 @@ bool touchAvailable = false;
 
 void setup() {
   DisplayPower::begin();
+  ActionConfig::begin();
 
   SPI.begin(
     DeckConfig::TFT_SCLK,
