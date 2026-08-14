@@ -143,9 +143,6 @@ uses the selected workspace with `workspace-write` sandboxing. It provides:
 
 - typed tasks with streamed status, recap, cancellation, approvals, and answers
 - deck microphone capture with fixed, on-device `en-US` transcription
-- structured hourly, daily, weekday, and one-time Loops
-- persistent Goals with mandatory iteration and deadline limits
-- optional no-network Goal verification commands
 - completion overlays on the deck from every firmware screen
 
 Releasing the deck's Mic control finishes local transcription and returns a
@@ -159,8 +156,8 @@ up to three complete options. Larger, secret, or ambiguous requests stay in
 the Mac UI.
 
 Run the repeatable production-source checks with `./run-source-tests.sh` from
-this directory. They cover protocol framing and correlation, Loop scheduling,
-automation persistence, and sandboxed Goal verification. The regular
+this directory. They cover protocol framing and correlation and task-state
+persistence. The regular
 `swift test` suite remains available when the installed Swift compiler and
 Swift Testing framework are from compatible toolchain builds.
 
@@ -183,8 +180,3 @@ hardware check of task states, approval/question payloads, completion
 notification, voice-result rendering, and continued PING responsiveness. Quit
 the companion before either live smoke because one process must own the CDC
 stream.
-
-Goals with a verification command complete only when it exits successfully.
-Goals without one stop for explicit confirmation. A Goal never runs without a
-future deadline and a maximum iteration count, and repeated identical failures
-stop it visibly instead of looping indefinitely.

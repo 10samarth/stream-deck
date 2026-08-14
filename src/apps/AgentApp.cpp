@@ -29,7 +29,6 @@ constexpr uint16_t GREEN = rgb565(40, 231, 95);
 constexpr uint16_t BLUE = rgb565(56, 152, 255);
 constexpr uint16_t YELLOW = rgb565(255, 201, 40);
 constexpr uint16_t RED = rgb565(255, 76, 76);
-constexpr uint16_t PURPLE = rgb565(169, 112, 255);
 constexpr uint16_t NEUTRAL = rgb565(42, 46, 52);
 constexpr uint8_t TASKS_PER_PAGE = 4;
 constexpr uint32_t MIN_REDRAW_INTERVAL_MS = 80;
@@ -39,8 +38,6 @@ enum class Surface : uint8_t {
   HOME,
   TASKS,
   TASK_DETAIL,
-  LOOP,
-  GOAL,
   USAGE,
 };
 
@@ -50,8 +47,6 @@ bool openState = false;
 int8_t selectedTask = -1;
 uint32_t selectedTaskId = 0;
 uint8_t taskPage = 0;
-uint8_t loopIndex = 0;
-uint8_t goalIndex = 0;
 uint32_t drawnGeneration = 0;
 uint32_t drawnVoiceGeneration = 0;
 uint32_t drawnAnimationTick = 0;
@@ -239,29 +234,6 @@ void drawFailureIcon(int16_t centerX, int16_t centerY, uint16_t color) {
   display.drawCircle(centerX, centerY, 25, color);
   display.drawLine(centerX, centerY - 13, centerX, centerY + 5, color);
   display.fillCircle(centerX, centerY + 13, 2, color);
-}
-
-void drawLoopIcon(int16_t centerX, int16_t centerY, uint16_t color) {
-  display.drawCircle(centerX, centerY, 22, color);
-  display.drawCircle(centerX, centerY, 18, SCREEN_BG);
-  display.fillTriangle(
-    centerX - 23, centerY - 7,
-    centerX - 23, centerY + 5,
-    centerX - 12, centerY - 1,
-    color
-  );
-  display.fillTriangle(
-    centerX + 23, centerY + 7,
-    centerX + 23, centerY - 5,
-    centerX + 12, centerY + 1,
-    color
-  );
-}
-
-void drawGoalIcon(int16_t centerX, int16_t centerY, uint16_t color) {
-  display.drawCircle(centerX, centerY, 25, color);
-  display.drawCircle(centerX, centerY, 15, color);
-  display.fillCircle(centerX, centerY, 5, color);
 }
 
 void drawUsageWindow(
@@ -521,36 +493,6 @@ void drawTaskStateIcon(
   }
 }
 
-const char* goalStateLabel(AgentData::GoalState state) {
-  switch (state) {
-    case AgentData::GoalState::READY: return "Ready";
-    case AgentData::GoalState::RUNNING: return "Active";
-    case AgentData::GoalState::WAITING_FOR_APPROVAL: return "Approval";
-    case AgentData::GoalState::WAITING_FOR_ANSWER: return "Question";
-    case AgentData::GoalState::WAITING_FOR_CONFIRMATION: return "Confirm";
-    case AgentData::GoalState::COMPLETED: return "Complete";
-    case AgentData::GoalState::CANCELLED: return "Cancelled";
-    case AgentData::GoalState::STOPPED_BY_LIMIT: return "Stopped";
-    case AgentData::GoalState::FAILED: return "Failed";
-  }
-  return "Unknown";
-}
-
-uint16_t goalStateColor(AgentData::GoalState state) {
-  switch (state) {
-    case AgentData::GoalState::COMPLETED: return GREEN;
-    case AgentData::GoalState::FAILED:
-    case AgentData::GoalState::STOPPED_BY_LIMIT: return RED;
-    case AgentData::GoalState::WAITING_FOR_APPROVAL:
-    case AgentData::GoalState::WAITING_FOR_ANSWER:
-    case AgentData::GoalState::WAITING_FOR_CONFIRMATION: return YELLOW;
-    case AgentData::GoalState::RUNNING: return GREEN;
-    case AgentData::GoalState::READY:
-    case AgentData::GoalState::CANCELLED: return MUTED;
-  }
-  return MUTED;
-}
-
 bool isActiveTask(AgentData::TaskState state) {
   return state == AgentData::TaskState::QUEUED ||
     state == AgentData::TaskState::RUNNING ||
@@ -611,10 +553,8 @@ void drawHome() {
     drawMicrophone(160, 91, GREEN);
     drawCenteredText("Speak a task", 145, 2, TEXT);
     drawCenteredText("Tap to start", 169, 1, MUTED);
-    drawBottomButton(4, 74, "Tasks");
-    drawBottomButton(82, 74, "Usage");
-    drawBottomButton(160, 74, "Loops");
-    drawBottomButton(238, 78, "Goals");
+    drawBottomButton(58, 96, "Tasks");
+    drawBottomButton(166, 96, "Usage");
     return;
   }
 
@@ -849,76 +789,6 @@ void drawTaskDetail() {
   );
 }
 
-void drawLoop() {
-  const AgentData::LoopSnapshot* loop = AgentData::loopAt(loopIndex);
-  if (loop == nullptr) {
-    drawTop("LOOPS", "MAC CONTROL", PURPLE);
-    drawLoopIcon(160, 82, PURPLE);
-    FontScale::setTextSize(display, 2);
-    display.setTextColor(TEXT);
-    drawCenteredText("No loops", 124, 2, TEXT);
-    drawCenteredText("Create one on the Mac", 151, 1, MUTED);
-    drawBottomButton(112, 96, "Back");
-    return;
-  }
-  drawTop("LOOP", loop->enabled ? "ACTIVE" : "PAUSED", loop->enabled ? PURPLE : MUTED);
-  drawLoopIcon(160, 66, PURPLE);
-  FontScale::setTextSize(display, 2);
-  display.setTextColor(TEXT);
-  display.setCursor(14, 108);
-  printClipped(loop->name, 25);
-  FontScale::setTextSize(display, 1);
-  display.setTextColor(MUTED);
-  display.setCursor(14, 138);
-  printClipped(loop->nextRun, 42);
-  drawBottomButton(34, 118, loop->enabled ? "Pause" : "Resume", NEUTRAL);
-  drawBottomButton(168, 118, "Run now", PURPLE);
-}
-
-void drawGoal() {
-  const AgentData::GoalSnapshot* goal = AgentData::goalAt(goalIndex);
-  if (goal == nullptr) {
-    drawTop("GOALS", "MAC CONTROL", GREEN);
-    drawGoalIcon(160, 82, GREEN);
-    FontScale::setTextSize(display, 2);
-    display.setTextColor(TEXT);
-    drawCenteredText("No goals", 124, 2, TEXT);
-    drawCenteredText("Create one on the Mac", 151, 1, MUTED);
-    drawBottomButton(112, 96, "Back");
-    return;
-  }
-  drawTop("GOAL", goalStateLabel(goal->state), goalStateColor(goal->state));
-  FontScale::setTextSize(display, 2);
-  display.setTextColor(TEXT);
-  display.setCursor(14, 66);
-  printClipped(goal->name, 24);
-  const uint16_t barWidth = 230;
-  const uint16_t progress = goal->maximumIterations == 0
-    ? 0
-    : static_cast<uint16_t>(
-      static_cast<uint32_t>(barWidth) * goal->iterationCount /
-      goal->maximumIterations
-    );
-  display.drawRoundRect(45, 112, barWidth, 10, 5, SURFACE);
-  if (progress > 0) {
-    display.fillRoundRect(45, 112, progress, 10, 5, GREEN);
-  }
-  char iterationLabel[32];
-  snprintf(
-    iterationLabel,
-    sizeof(iterationLabel),
-    "%u / %u iterations",
-    static_cast<unsigned int>(goal->iterationCount),
-    static_cast<unsigned int>(goal->maximumIterations)
-  );
-  drawCenteredText(iterationLabel, 140, 1, MUTED);
-  FontScale::setTextSize(display, 1);
-  display.setTextColor(MUTED);
-  display.setCursor(26, 161);
-  printClipped(goal->detail, 42);
-  drawBottomButton(112, 96, "Details");
-}
-
 void redrawContent() {
   display.fillScreen(SCREEN_BG);
   if (VoiceCapture::hasResult()) {
@@ -932,8 +802,6 @@ void redrawContent() {
       case Surface::HOME: drawHome(); break;
       case Surface::TASKS: drawTasks(); break;
       case Surface::TASK_DETAIL: drawTaskDetail(); break;
-      case Surface::LOOP: drawLoop(); break;
-      case Surface::GOAL: drawGoal(); break;
       case Surface::USAGE: drawUsage(); break;
     }
   }
@@ -963,13 +831,6 @@ void writeUInt32LE(uint8_t* destination, uint32_t value) {
   destination[3] = static_cast<uint8_t>((value >> 24) & 0xFFU);
 }
 
-void sendLoopAction(uint32_t loopId, uint8_t action) {
-  uint8_t payload[6] = {1};
-  writeUInt32LE(payload + 1, loopId);
-  payload[5] = action;
-  HostLink::sendFrame(HostLink::MessageType::LOOP_ACTION, payload, sizeof(payload));
-}
-
 void sendApprovalDecision(const AgentData::PendingInteraction& interaction, uint8_t decision) {
   uint8_t payload[10] = {1};
   writeUInt32LE(payload + 1, interaction.taskId);
@@ -997,8 +858,6 @@ void open() {
   selectedTask = -1;
   selectedTaskId = 0;
   taskPage = 0;
-  loopIndex = 0;
-  goalIndex = 0;
   redrawContent();
 }
 
@@ -1044,10 +903,6 @@ void nextPage() {
   if (surface == Surface::TASKS) {
     const uint8_t pageCount = (AgentData::taskCount() + TASKS_PER_PAGE - 1) / TASKS_PER_PAGE;
     if (pageCount > 1) taskPage = (taskPage + 1) % pageCount;
-  } else if (surface == Surface::LOOP) {
-    if (AgentData::loopCount() > 0) loopIndex = (loopIndex + 1) % AgentData::loopCount();
-  } else if (surface == Surface::GOAL) {
-    if (AgentData::goalCount() > 0) goalIndex = (goalIndex + 1) % AgentData::goalCount();
   }
   redrawContent();
 }
@@ -1059,10 +914,6 @@ void previousPage() {
   if (surface == Surface::TASKS) {
     const uint8_t pageCount = (AgentData::taskCount() + TASKS_PER_PAGE - 1) / TASKS_PER_PAGE;
     if (pageCount > 1) taskPage = taskPage == 0 ? pageCount - 1 : taskPage - 1;
-  } else if (surface == Surface::LOOP) {
-    if (AgentData::loopCount() > 0) loopIndex = loopIndex == 0 ? AgentData::loopCount() - 1 : loopIndex - 1;
-  } else if (surface == Surface::GOAL) {
-    if (AgentData::goalCount() > 0) goalIndex = goalIndex == 0 ? AgentData::goalCount() - 1 : goalIndex - 1;
   }
   redrawContent();
 }
@@ -1150,10 +1001,11 @@ bool handleTouch(int16_t touchX, int16_t touchY) {
         }
         surface = Surface::TASK_DETAIL;
       } else {
-        if (touchX < 80) surface = Surface::TASKS;
-        else if (touchX < 158) surface = Surface::USAGE;
-        else if (touchX < 236) surface = Surface::LOOP;
-        else surface = Surface::GOAL;
+        if (touchX >= 58 && touchX < 154) {
+          surface = Surface::TASKS;
+        } else if (touchX >= 166 && touchX < 262) {
+          surface = Surface::USAGE;
+        }
       }
       redrawContent();
       return false;
@@ -1287,25 +1139,6 @@ bool handleTouch(int16_t touchX, int16_t touchY) {
     return false;
   }
 
-  if (surface == Surface::LOOP) {
-    const AgentData::LoopSnapshot* loop = AgentData::loopAt(loopIndex);
-    if (loop == nullptr) {
-      if (touchY >= 198) { surface = Surface::HOME; redrawContent(); return false; }
-      return false;
-    }
-    if (touchY >= 198) {
-      if (touchX < 160) sendLoopAction(loop->id, 0);
-      else sendLoopAction(loop->id, 1);
-      return false;
-    }
-    return false;
-  }
-
-  if (surface == Surface::GOAL && touchY >= 198) {
-    surface = Surface::HOME;
-    redrawContent();
-    return false;
-  }
   if (surface == Surface::USAGE && touchY >= 198) {
     surface = Surface::HOME;
     redrawContent();

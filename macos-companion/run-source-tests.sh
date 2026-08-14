@@ -22,13 +22,6 @@ swiftc -parse-as-library \
 swiftc -parse-as-library \
     "$SCRIPT_DIR/Sources/StreamDeckCompanion/AutomationModels.swift" \
     "$SCRIPT_DIR/Sources/StreamDeckCompanion/AutomationStore.swift" \
-    "$SCRIPT_DIR/Sources/StreamDeckCompanion/LoopScheduleCalculator.swift" \
     "$SCRIPT_DIR/SourceTests/AutomationSourceTests.swift" \
     -o "$BUILD_DIR/automation-tests"
 "$BUILD_DIR/automation-tests"
-
-swiftc -parse-as-library \
-    "$SCRIPT_DIR/Sources/StreamDeckCompanion/GoalVerifier.swift" \
-    "$SCRIPT_DIR/SourceTests/GoalVerifierSourceTests.swift" \
-    -o "$BUILD_DIR/goal-verifier-tests"
-"$BUILD_DIR/goal-verifier-tests"

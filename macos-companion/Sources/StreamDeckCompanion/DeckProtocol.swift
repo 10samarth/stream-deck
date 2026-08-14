@@ -14,15 +14,12 @@ enum DeckMessageType: UInt8, Sendable {
     case questionAnswer = 0x21
     case approvalDecision = 0x22
     case notificationAcknowledgement = 0x23
-    case loopAction = 0x24
 
     case taskSnapshot = 0x30
     case question = 0x31
     case approval = 0x32
     case notification = 0x33
     case voiceResult = 0x34
-    case loopSnapshot = 0x35
-    case goalSnapshot = 0x36
     case usageSnapshot = 0x37
 
     case telemetry = 0x40
@@ -337,143 +334,6 @@ private extension CodexApprovalDecision {
         case 2: self = .cancel
         default: return nil
         }
-    }
-}
-
-enum DeckAutomationPayload {
-    static let schemaVersion: UInt8 = 1
-
-    static func loopSnapshot(_ loops: [AgentLoopDefinition]) -> Data {
-        let selected = Array(loops.prefix(4))
-        var data = Data([schemaVersion, UInt8(selected.count)])
-        for loop in selected {
-            append(deckID(loop.id), to: &data)
-            data.append(loop.enabled ? 1 : 0)
-            let name = boundedUTF8(loop.name, maximumBytes: 31)
-            let nextRun = boundedUTF8(nextRunLabel(loop.nextRun), maximumBytes: 31)
-            data.append(UInt8(name.count))
-            data.append(UInt8(nextRun.count))
-            data.append(contentsOf: name)
-            data.append(contentsOf: nextRun)
-        }
-        return data
-    }
-
-    static func goalSnapshot(_ goals: [AgentGoalDefinition]) -> Data {
-        let selected = Array(goals.prefix(4))
-        var data = Data([schemaVersion, UInt8(selected.count)])
-        for goal in selected {
-            append(deckID(goal.id), to: &data)
-            data.append(goalStateRaw(goal.state))
-            append(UInt16(clamping: goal.iterationCount), to: &data)
-            append(UInt16(clamping: goal.maximumIterations), to: &data)
-            let name = boundedUTF8(goal.name, maximumBytes: 31)
-            let detail = boundedUTF8(
-                goalDetail(goal),
-                maximumBytes: 63
-            )
-            data.append(UInt8(name.count))
-            data.append(UInt8(detail.count))
-            data.append(contentsOf: name)
-            data.append(contentsOf: detail)
-        }
-        return data
-    }
-
-    static func loopAction(id: UInt32, action: UInt8) -> Data {
-        var data = Data([schemaVersion])
-        append(id, to: &data)
-        data.append(action)
-        return data
-    }
-
-    static func loopAction(from payload: Data) -> (id: UInt32, action: UInt8)? {
-        guard payload.count == 6, payload[0] == schemaVersion else { return nil }
-        return (readUInt32(payload, at: 1), payload[5])
-    }
-
-    private static func goalStateRaw(_ state: GoalRunState) -> UInt8 {
-        switch state {
-        case .ready: return 0
-        case .running: return 1
-        case .waitingForApproval: return 2
-        case .waitingForAnswer: return 3
-        case .waitingForConfirmation: return 4
-        case .completed: return 5
-        case .cancelled: return 6
-        case .stoppedByLimit: return 7
-        case .failed: return 8
-        }
-    }
-
-    private static func goalDetail(_ goal: AgentGoalDefinition) -> String {
-        switch goal.state {
-        case .completed:
-            return "Goal met"
-        case .cancelled:
-            return "Cancelled"
-        case .failed:
-            return goal.lastFailure ?? "Failed"
-        case .stoppedByLimit:
-            return "Stopped by limit"
-        case .waitingForApproval:
-            return "Approval required"
-        case .waitingForAnswer:
-            return "Answer required"
-        case .waitingForConfirmation:
-            return "Confirm completion"
-        case .ready:
-            return "Ready"
-        case .running:
-            return "Working"
-        }
-    }
-
-    private static func nextRunLabel(_ date: Date?) -> String {
-        guard let date else { return "Not scheduled" }
-        let calendar = Calendar.current
-        if calendar.isDateInTomorrow(date) {
-            return "Tomorrow · " + date.formatted(date: .omitted, time: .shortened)
-        }
-        return date.formatted(date: .abbreviated, time: .shortened)
-    }
-
-    private static func deckID(_ id: UUID) -> UInt32 {
-        var hash: UInt32 = 2_166_136_261
-        for byte in id.uuidString.utf8 {
-            hash ^= UInt32(byte)
-            hash &*= 16_777_619
-        }
-        return hash
-    }
-
-    private static func append(_ value: UInt16, to data: inout Data) {
-        data.append(UInt8(truncatingIfNeeded: value))
-        data.append(UInt8(truncatingIfNeeded: value >> 8))
-    }
-
-    private static func append(_ value: UInt32, to data: inout Data) {
-        data.append(UInt8(truncatingIfNeeded: value))
-        data.append(UInt8(truncatingIfNeeded: value >> 8))
-        data.append(UInt8(truncatingIfNeeded: value >> 16))
-        data.append(UInt8(truncatingIfNeeded: value >> 24))
-    }
-
-    private static func readUInt32(_ data: Data, at offset: Int) -> UInt32 {
-        UInt32(data[offset]) |
-            (UInt32(data[offset + 1]) << 8) |
-            (UInt32(data[offset + 2]) << 16) |
-            (UInt32(data[offset + 3]) << 24)
-    }
-
-    private static func boundedUTF8(_ text: String, maximumBytes: Int) -> [UInt8] {
-        var result: [UInt8] = []
-        for scalar in text.unicodeScalars {
-            let bytes = Array(String(scalar).utf8)
-            guard result.count + bytes.count <= maximumBytes else { break }
-            result.append(contentsOf: bytes)
-        }
-        return result
     }
 }
 

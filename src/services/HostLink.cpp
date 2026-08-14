@@ -331,12 +331,6 @@ void processFrame() {
     case HostLink::MessageType::VOICE_RESULT:
       VoiceCapture::applyResult(payload, payloadLength);
       break;
-    case HostLink::MessageType::LOOP_SNAPSHOT:
-      AgentData::applyLoopSnapshot(payload, payloadLength);
-      break;
-    case HostLink::MessageType::GOAL_SNAPSHOT:
-      AgentData::applyGoalSnapshot(payload, payloadLength);
-      break;
     case HostLink::MessageType::USAGE_SNAPSHOT:
       AgentData::applyUsageSnapshot(payload, payloadLength);
       break;
