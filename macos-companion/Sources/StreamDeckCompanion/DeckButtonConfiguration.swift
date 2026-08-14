@@ -8,6 +8,7 @@ enum DeckActionKind: Int, CaseIterable, Codable, Identifiable, Sendable {
     case pomodoro = 3
     case settings = 4
     case dashboard = 5
+    case agent = 6
 
     var id: Self { self }
 
@@ -19,6 +20,7 @@ enum DeckActionKind: Int, CaseIterable, Codable, Identifiable, Sendable {
         case .pomodoro: return "Pomodoro"
         case .settings: return "Deck settings"
         case .dashboard: return "Dashboard"
+        case .agent: return "Agent tasks"
         }
     }
 
@@ -44,6 +46,7 @@ enum DeckIcon: Int, CaseIterable, Codable, Identifiable, Sendable {
     case dashboard = 15
     case customApplication = 16
     case customWebsite = 17
+    case agent = 18
 
     var id: Self { self }
 
@@ -65,6 +68,7 @@ enum DeckIcon: Int, CaseIterable, Codable, Identifiable, Sendable {
         case .dashboard: return "Dashboard"
         case .customApplication: return "Generic application"
         case .customWebsite: return "Generic website"
+        case .agent: return "Agent"
         }
     }
 
@@ -85,6 +89,7 @@ enum DeckIcon: Int, CaseIterable, Codable, Identifiable, Sendable {
         case .dashboard: return "gauge.with.dots.needle.67percent"
         case .customApplication: return "macwindow"
         case .customWebsite: return "network"
+        case .agent: return "sparkles.rectangle.stack.fill"
         }
     }
 }
@@ -259,7 +264,7 @@ struct DeckButtonConfiguration: Codable, Equatable, Identifiable, Sendable {
         .init(slot: 11, kind: .openApplication, icon: .vsCode, color: .blue, label: "VS Code", target: "Visual Studio Code"),
         .init(slot: 12, kind: .settings, icon: .settings, color: .steel, label: "Settings", target: ""),
         .init(slot: 13, kind: .dashboard, icon: .dashboard, color: .green, label: "Dashboard", target: ""),
-        .init(slot: 14, kind: .empty, icon: .none, color: .charcoal, label: "", target: ""),
+        .init(slot: 14, kind: .agent, icon: .agent, color: .blue, label: "Agent", target: ""),
         .init(slot: 15, kind: .empty, icon: .none, color: .charcoal, label: "", target: "")
     ]
 }
@@ -298,6 +303,7 @@ struct DeckButtonPreset: Identifiable {
         .init(id: "pomodoro", title: "Pomodoro", kind: .pomodoro, icon: .pomodoro, color: .gold, label: "Pomodoro", target: ""),
         .init(id: "settings", title: "Deck Settings", kind: .settings, icon: .settings, color: .steel, label: "Settings", target: ""),
         .init(id: "dashboard", title: "Dashboard", kind: .dashboard, icon: .dashboard, color: .green, label: "Dashboard", target: ""),
+        .init(id: "agent", title: "Agent Tasks", kind: .agent, icon: .agent, color: .blue, label: "Agent", target: ""),
         .init(id: "custom-app", title: "Custom application", kind: .openApplication, icon: .customApplication, color: .teal, label: "My App", target: "Application Name"),
         .init(id: "custom-url", title: "Custom website", kind: .openWebsite, icon: .customWebsite, color: .coral, label: "Website", target: "https://example.com"),
         .init(id: "empty", title: "Empty", kind: .empty, icon: .none, color: .charcoal, label: "", target: "")

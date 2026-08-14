@@ -267,8 +267,23 @@ void open() {
   drawMainScreen();
 }
 
+void close() {
+  visible = false;
+}
+
 bool isOpen() {
   return visible;
+}
+
+void redraw() {
+  if (!visible) {
+    return;
+  }
+  if (advanced) {
+    drawAdvancedScreen();
+  } else {
+    drawMainScreen();
+  }
 }
 
 bool handleTouch(int16_t touchX, int16_t touchY) {

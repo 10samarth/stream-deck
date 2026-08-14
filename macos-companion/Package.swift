@@ -16,6 +16,10 @@ let package = Package(
     targets: [
         .executableTarget(
             name: "StreamDeckCompanion"
+        ),
+        .testTarget(
+            name: "StreamDeckCompanionTests",
+            dependencies: ["StreamDeckCompanion"]
         )
     ]
 )

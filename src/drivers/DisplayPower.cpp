@@ -158,6 +158,12 @@ bool wakeFromTouch() {
   return consumed;
 }
 
+void wakeForNotification() {
+  powerState = PowerState::NORMAL;
+  lastInteractionMs = millis();
+  applyBrightness(normalLevel);
+}
+
 uint8_t normalBrightness() {
   return normalLevel;
 }

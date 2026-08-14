@@ -14,6 +14,10 @@ automatically after the deck is unplugged or reset, and can open at login. It
 does not require Accessibility permission. Weather coordinates are stored only
 in the app's local macOS preferences.
 
+Closing the main window keeps the companion running so telemetry continues.
+Click its Dock icon to reopen the window. Use **Stream Deck Companion > Quit
+Stream Deck Companion** or press Command-Q when you want to stop it completely.
+
 It also configures all 16 touchscreen slots across the deck's four pages. Each
 slot can be empty, open a Mac application, open a website, or open the on-device
 Pomodoro, Settings, or Dashboard screen. Labels, icon choices, and colors are
@@ -67,6 +71,23 @@ ask for confirmation the first time it opens. Control-click the app, choose
 The updated firmware must be uploaded to the deck once before configuration
 sync is available.
 
+For the first upload, hold the board's **BOOT** button, tap **RESET**, release
+**BOOT**, wait for `/dev/cu.usbmodem…` to reappear, and then run the exact
+Arduino CLI command from the project root:
+
+```sh
+arduino-cli upload \
+  --fqbn "esp32:esp32:esp32s3:USBMode=default,CDCOnBoot=default,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=opi" \
+  --port /dev/cu.usbmodemXXXX \
+  --upload-property upload.speed=115200 \
+  --input-dir /tmp/stream-deck-firmware-build .
+```
+
+The companion intentionally does not enable TinyUSB's automatic upload-reset
+handshake: macOS toggles DTR/RTS during a normal serial open, which can look
+like a bootloader request. Repeat the BOOT/reset sequence for later firmware
+uploads.
+
 1. Open the **Deck Buttons** section in the companion.
 2. Choose one of the four pages and select a button in the 2-by-2 preview.
 3. Use **Apply Preset** for a built-in choice, or select **Open application** or
@@ -109,6 +130,61 @@ Compile the Arduino sketch with:
 - OPI PSRAM
 
 The sketch instantiates CDC explicitly alongside keyboard and consumer-control
-HID. Opening the serial channel is configured not to reboot the deck.
+HID. Ordinary serial opens do not reboot the deck because the TinyUSB upload
+reset handshake is intentionally disabled. Use the physical BOOT/reset sequence
+above for every firmware upload.
 
 The application has no third-party Swift package dependencies.
+
+## Agent Harness
+
+The **Agent Harness** section runs Codex through the local Codex app-server and
+uses the selected workspace with `workspace-write` sandboxing. It provides:
+
+- typed tasks with streamed status, recap, cancellation, approvals, and answers
+- deck microphone capture with fixed, on-device `en-US` transcription
+- structured hourly, daily, weekday, and one-time Loops
+- persistent Goals with mandatory iteration and deadline limits
+- optional no-network Goal verification commands
+- completion overlays on the deck from every firmware screen
+
+Releasing the deck's Mic control finishes local transcription and returns a
+shortened transcript to the deck. The Mac voice panel keeps the exact latest
+PCM capture received from the deck and provides **Hear recording** for local
+playback, even when transcription returns no speech. Send dispatches it through
+the same typed-task pipeline; Retry records again, and Cancel discards it. If exactly one
+non-secret free-text Codex question is pending, Send answers that request
+instead. The deck can also answer a single multiple-choice request containing
+up to three complete options. Larger, secret, or ambiguous requests stay in
+the Mac UI.
+
+Run the repeatable production-source checks with `./run-source-tests.sh` from
+this directory. They cover protocol framing and correlation, Loop scheduling,
+automation persistence, and sandboxed Goal verification. The regular
+`swift test` suite remains available when the installed Swift compiler and
+Swift Testing framework are from compatible toolchain builds.
+
+Run `./check-codex-schema.sh` after a Codex update. It fails if either the
+tested CLI version or generated app-server schema differs from the audited
+lock file.
+
+Run `./run-codex-smoke.sh` for an opt-in live read-only check of app-server
+initialization, streamed completion, and thread resume. It starts two harmless
+turns in the current workspace and requires the local Codex CLI to be available.
+
+Run `./run-serial-source-test.sh` to exercise protocol reception and USB-hangup
+reconnect behavior through a local pseudo-terminal.
+
+After flashing the deck, run `./run-live-deck-smoke.sh /dev/cu.usbmodemXXXX`
+to verify a real firmware HELLO/PING exchange.
+
+Run `./run-live-deck-state-smoke.sh /dev/cu.usbmodemXXXX` for an exclusive
+hardware check of task states, approval/question payloads, completion
+notification, voice-result rendering, and continued PING responsiveness. Quit
+the companion before either live smoke because one process must own the CDC
+stream.
+
+Goals with a verification command complete only when it exits successfully.
+Goals without one stop for explicit confirmation. A Goal never runs without a
+future deadline and a maximum iteration count, and repeated identical failures
+stop it visibly instead of looping indefinitely.

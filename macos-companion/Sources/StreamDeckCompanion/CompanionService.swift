@@ -12,6 +12,7 @@ enum CompanionEvent: Sendable {
     case weatherFailed(String)
     case deckConfigurationSent(Date)
     case deckConfigurationFailed
+    case deckFrameReceived(DeckFrame)
 }
 
 final class CompanionService: @unchecked Sendable {
@@ -33,6 +34,9 @@ final class CompanionService: @unchecked Sendable {
             requestedPath: configuration.portPath,
             stateHandler: { state in
                 eventHandler(.connectionChanged(state))
+            },
+            frameHandler: { frame in
+                eventHandler(.deckFrameReceived(frame))
             }
         )
     }
@@ -48,6 +52,7 @@ final class CompanionService: @unchecked Sendable {
             Task.detached { [self] in await runBattery() },
             Task.detached { [self] in await runWeather() }
         ]
+        link.startReceiving()
         lock.unlock()
     }
 
@@ -58,6 +63,7 @@ final class CompanionService: @unchecked Sendable {
         lock.unlock()
 
         runningTasks.forEach { $0.cancel() }
+        link.stopReceiving()
         link.disconnect()
         eventHandler(.connectionChanged(.stopped))
     }
@@ -70,6 +76,12 @@ final class CompanionService: @unchecked Sendable {
             } else {
                 eventHandler(.deckConfigurationFailed)
             }
+        }
+    }
+
+    func sendDeckFrame(type: DeckMessageType, payload: Data) {
+        Task.detached { [self] in
+            _ = link.send(type: type, payload: payload)
         }
     }
 

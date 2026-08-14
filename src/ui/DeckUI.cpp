@@ -6,10 +6,12 @@
 #include "../actions/ActionIds.h"
 #include "../actions/MacActions.h"
 #include "../apps/DashboardApp.h"
+#include "../apps/AgentApp.h"
 #include "../apps/PomodoroApp.h"
 #include "../apps/SettingsApp.h"
 #include "../config/DeckConfig.h"
 #include "../core/Hardware.h"
+#include "NotificationOverlay.h"
 
 #include "../assets/icons/chatgpt_icon.h"
 #include "../assets/icons/chrome_icon.h"
@@ -57,6 +59,7 @@ uint8_t currentPage = 0;
 bool touchActive = false;
 bool swipeHandled = false;
 bool swipeEnabled = false;
+bool agentVoiceTouch = false;
 int16_t touchStartX = 0;
 int16_t touchStartY = 0;
 
@@ -129,6 +132,17 @@ void drawDashboardIcon(const DeckButton& button) {
   display.fillRect(left + 10, bottom - 15, 10, 15, ILI9341_WHITE);
   display.fillRect(left + 30, bottom - 29, 10, 29, ILI9341_WHITE);
   display.fillRect(left + 50, bottom - 40, 10, 40, ILI9341_WHITE);
+}
+
+void drawAgentIcon(const DeckButton& button) {
+  const int16_t centerX = button.x + button.width / 2;
+  const int16_t centerY = button.y + 44;
+  display.drawRoundRect(centerX - 30, centerY - 24, 60, 48, 10, ILI9341_WHITE);
+  display.fillCircle(centerX - 11, centerY - 3, 4, ILI9341_WHITE);
+  display.fillCircle(centerX + 11, centerY - 3, 4, ILI9341_WHITE);
+  display.drawFastHLine(centerX - 13, centerY + 11, 27, ILI9341_WHITE);
+  display.drawFastVLine(centerX, centerY - 32, 8, ILI9341_WHITE);
+  display.fillCircle(centerX, centerY - 34, 3, ILI9341_WHITE);
 }
 
 void drawCustomAppIcon(const DeckButton& button) {
@@ -274,6 +288,9 @@ void drawButton(uint8_t index) {
     case ACTION_CUSTOM_URL:
       drawCustomURLIcon(button);
       break;
+    case ACTION_AGENT:
+      drawAgentIcon(button);
+      break;
     case ACTION_NONE:
       break;
   }
@@ -305,6 +322,27 @@ void previousPage() {
 }
 
 void handleTap(int16_t touchX, int16_t touchY) {
+  if (NotificationOverlay::isVisible()) {
+    const NotificationOverlay::TapResult result =
+      NotificationOverlay::handleTouch(touchX, touchY);
+    if (result == NotificationOverlay::TapResult::OPEN_TASK) {
+      DashboardApp::close();
+      PomodoroApp::close();
+      SettingsApp::close();
+      AgentApp::openTask(NotificationOverlay::taskId());
+    } else if (result == NotificationOverlay::TapResult::DISMISSED) {
+      DeckUI::redrawCurrentSurface();
+    }
+    return;
+  }
+
+  if (AgentApp::isOpen()) {
+    if (AgentApp::handleTouch(touchX, touchY)) {
+      DeckUI::drawInitialScreen();
+    }
+    return;
+  }
+
   if (DashboardApp::isOpen()) {
     DashboardApp::handleTouch(touchX, touchY);
     return;
@@ -343,6 +381,8 @@ void handleTap(int16_t touchX, int16_t touchY) {
         SettingsApp::open();
       } else if (action.kind == ACTION_KIND_DASHBOARD) {
         DashboardApp::open();
+      } else if (action.kind == ACTION_KIND_AGENT) {
+        AgentApp::open();
       } else {
         MacActions::run(action);
       }
@@ -377,7 +417,12 @@ void showTouchUnavailable() {
 void beginTouch(int16_t touchX, int16_t touchY) {
   touchActive = true;
   swipeHandled = false;
+  agentVoiceTouch =
+    !NotificationOverlay::isVisible() &&
+    AgentApp::beginVoiceTouch(touchX, touchY);
   swipeEnabled =
+    !agentVoiceTouch &&
+    !NotificationOverlay::isVisible() &&
     !SettingsApp::isOpen() &&
     !PomodoroApp::isOpen();
   touchStartX = touchX;
@@ -387,6 +432,10 @@ void beginTouch(int16_t touchX, int16_t touchY) {
 void updateTouch(int16_t touchX, int16_t touchY) {
   if (!touchActive) {
     beginTouch(touchX, touchY);
+    return;
+  }
+
+  if (agentVoiceTouch) {
     return;
   }
 
@@ -400,13 +449,17 @@ void updateTouch(int16_t touchX, int16_t touchY) {
   const int16_t verticalDistance = deltaY < 0 ? -deltaY : deltaY;
 
   if (
-    DashboardApp::isOpen() &&
+    (DashboardApp::isOpen() || AgentApp::isOpen()) &&
     verticalDistance >= SWIPE_MIN_DISTANCE &&
     verticalDistance > horizontalDistance
   ) {
     swipeHandled = true;
     if (deltaY > 0) {
-      DashboardApp::close();
+      if (AgentApp::isOpen()) {
+        AgentApp::close();
+      } else {
+        DashboardApp::close();
+      }
       DeckUI::drawInitialScreen();
     }
     return;
@@ -416,6 +469,16 @@ void updateTouch(int16_t touchX, int16_t touchY) {
     horizontalDistance < SWIPE_MIN_DISTANCE ||
     horizontalDistance <= verticalDistance
   ) {
+    return;
+  }
+
+  if (AgentApp::isOpen()) {
+    swipeHandled = true;
+    if (deltaX < 0) {
+      AgentApp::nextPage();
+    } else {
+      AgentApp::previousPage();
+    }
     return;
   }
 
@@ -438,6 +501,13 @@ void endTouch() {
     return;
   }
 
+  if (agentVoiceTouch) {
+    AgentApp::endVoiceTouch();
+    agentVoiceTouch = false;
+    touchActive = false;
+    return;
+  }
+
   if (!swipeHandled) {
     handleTap(touchStartX, touchStartY);
   }
@@ -446,15 +516,37 @@ void endTouch() {
 }
 
 void update() {
+  if (NotificationOverlay::update()) {
+    redrawCurrentSurface();
+  }
+  if (NotificationOverlay::isVisible()) {
+    return;
+  }
   PomodoroApp::update();
   DashboardApp::update();
+  AgentApp::update();
+}
+
+void redrawCurrentSurface() {
+  if (AgentApp::isOpen()) {
+    AgentApp::redraw();
+  } else if (DashboardApp::isOpen()) {
+    DashboardApp::redraw();
+  } else if (SettingsApp::isOpen()) {
+    SettingsApp::redraw();
+  } else if (PomodoroApp::isOpen()) {
+    PomodoroApp::redraw();
+  } else {
+    drawPage();
+  }
 }
 
 void configurationChanged() {
   if (
     !DashboardApp::isOpen() &&
     !SettingsApp::isOpen() &&
-    !PomodoroApp::isOpen()
+    !PomodoroApp::isOpen() &&
+    !AgentApp::isOpen()
   ) {
     drawPage();
   }

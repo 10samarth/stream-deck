@@ -1,0 +1,18 @@
+{
+  "cliVersion": "codex-cli 0.147.0-alpha.6.5",
+  "generatedSchema": "codex_app_server_protocol.schemas.json",
+  "schemaSHA256": "98a02e7ed08e78a1b1b878eb3b6d5a82e723cff8218fa30b337f120b5e855d87",
+  "transport": "stdio:// JSONL",
+  "requiredMethods": [
+    "initialize",
+    "initialized",
+    "thread/start",
+    "thread/resume",
+    "turn/start",
+    "turn/interrupt",
+    "item/commandExecution/requestApproval",
+    "item/fileChange/requestApproval",
+    "item/tool/requestUserInput"
+  ],
+  "unknownNotificationPolicy": "ignore"
+}

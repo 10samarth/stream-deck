@@ -432,8 +432,18 @@ void open() {
   drawScreen();
 }
 
+void close() {
+  visible = false;
+}
+
 bool isOpen() {
   return visible;
+}
+
+void redraw() {
+  if (visible) {
+    drawScreen();
+  }
 }
 
 bool isRunning() {

@@ -7,6 +7,7 @@ struct ContentView: View {
 
     private enum Section: String, CaseIterable, Identifiable {
         case deckButtons = "Deck Buttons"
+        case agentHarness = "Agent Harness"
         case connection = "Connection & Data"
 
         var id: Self { self }
@@ -20,6 +21,8 @@ struct ContentView: View {
                 statusCard
                 if selectedSection == .deckButtons {
                     DeckButtonsView()
+                } else if selectedSection == .agentHarness {
+                    AgentHarnessView()
                 } else {
                     connectionCard
                     weatherCard

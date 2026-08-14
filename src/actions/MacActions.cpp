@@ -95,6 +95,7 @@ void run(ActionId action) {
     case ACTION_NONE:
     case ACTION_CUSTOM_APP:
     case ACTION_CUSTOM_URL:
+    case ACTION_AGENT:
       // This action is handled on-device by DeckUI.
       break;
   }
@@ -114,6 +115,7 @@ void run(const DeckAction& action) {
     case ACTION_KIND_POMODORO:
     case ACTION_KIND_SETTINGS:
     case ACTION_KIND_DASHBOARD:
+    case ACTION_KIND_AGENT:
       // These actions are handled on-device by DeckUI.
       break;
   }

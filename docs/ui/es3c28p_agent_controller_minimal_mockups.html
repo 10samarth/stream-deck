@@ -1,0 +1,932 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ES3C28P Minimal Agent Controller Mockups</title>
+
+<style>
+:root {
+  --page: #111317;
+  --screen: #000000;
+  --surface: #15181d;
+  --surface-2: #1c2026;
+  --text: #f5f7fa;
+  --muted: #858b96;
+
+  --green: #28e75f;
+  --blue: #3898ff;
+  --yellow: #ffc928;
+  --red: #ff4c4c;
+  --purple: #a970ff;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  padding: 36px;
+  background: var(--page);
+  color: var(--text);
+  font-family:
+    -apple-system,
+    BlinkMacSystemFont,
+    "SF Pro Display",
+    "Segoe UI",
+    sans-serif;
+}
+
+h1 {
+  margin: 0 0 8px;
+  font-size: 26px;
+}
+
+.intro {
+  color: #9298a3;
+  margin-bottom: 32px;
+  font-size: 14px;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+  gap: 28px;
+}
+
+.mockup h3 {
+  font-size: 13px;
+  color: #a9afb9;
+  font-weight: 500;
+  margin: 0 0 10px;
+}
+
+/* Exact ES3C28P display proportions */
+.screen {
+  width: 320px;
+  height: 240px;
+  position: relative;
+  overflow: hidden;
+
+  background:
+    radial-gradient(circle at 50% 28%, #101217 0%, #050607 45%, #000 72%);
+
+  border: 8px solid #262a30;
+  border-radius: 16px;
+
+  box-shadow:
+    0 18px 40px rgba(0,0,0,.45),
+    inset 0 0 0 1px rgba(255,255,255,.035);
+}
+
+/* Top context */
+.top {
+  position: absolute;
+  top: 13px;
+  left: 16px;
+  right: 16px;
+
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+
+  font-size: 10px;
+  line-height: 1;
+  color: var(--muted);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+
+/* Main content */
+.center {
+  position: absolute;
+  inset: 32px 18px 47px;
+
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+
+  text-align: center;
+}
+
+.label {
+  font-size: 11px;
+  color: var(--muted);
+  margin-bottom: 8px;
+  letter-spacing: .04em;
+}
+
+.big {
+  font-size: 28px;
+  line-height: 1;
+  font-weight: 620;
+  letter-spacing: -.5px;
+}
+
+.medium {
+  font-size: 20px;
+  line-height: 1.2;
+  font-weight: 580;
+}
+
+.description {
+  max-width: 245px;
+  margin-top: 10px;
+  color: #a7abb3;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.green { color: var(--green); }
+.blue { color: var(--blue); }
+.yellow { color: var(--yellow); }
+.red { color: var(--red); }
+.purple { color: var(--purple); }
+
+/* Bottom actions */
+.bottom {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 11px;
+
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+}
+
+button {
+  height: 32px;
+  min-width: 72px;
+
+  border: 1px solid rgba(255,255,255,.05);
+  border-radius: 9px;
+
+  padding: 0 16px;
+
+  color: var(--text);
+  background: var(--surface-2);
+
+  font-weight: 600;
+  font-size: 12px;
+}
+
+button.primary {
+  background: #148d37;
+  border-color: #148d37;
+}
+
+button.primary-blue {
+  background: #1767c8;
+  border-color: #1767c8;
+}
+
+button.primary-purple {
+  background: #7047bd;
+  border-color: #7047bd;
+}
+
+button.danger {
+  background: #8e2d2d;
+  border-color: #8e2d2d;
+}
+
+button.neutral {
+  background: #2a2e34;
+}
+
+/* SVG icons */
+.icon {
+  width: 44px;
+  height: 44px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.icon.large {
+  width: 52px;
+  height: 52px;
+}
+
+.icon.small {
+  width: 18px;
+  height: 18px;
+}
+
+/* Microphone control */
+.mic {
+  width: 68px;
+  height: 68px;
+
+  border-radius: 50%;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  color: var(--green);
+  background: rgba(40,231,95,.08);
+
+  border: 2px solid var(--green);
+
+  box-shadow:
+    0 0 24px rgba(40,231,95,.08);
+}
+
+.mic .icon {
+  width: 31px;
+  height: 31px;
+}
+
+/* Waveform */
+.wave {
+  height: 54px;
+
+  display: flex;
+  gap: 5px;
+
+  justify-content: center;
+  align-items: center;
+
+  margin-top: 14px;
+}
+
+.wave span {
+  width: 4px;
+  border-radius: 5px;
+  background: var(--green);
+}
+
+.wave span:nth-child(1){ height:9px }
+.wave span:nth-child(2){ height:20px }
+.wave span:nth-child(3){ height:34px }
+.wave span:nth-child(4){ height:50px }
+.wave span:nth-child(5){ height:29px }
+.wave span:nth-child(6){ height:40px }
+.wave span:nth-child(7){ height:19px }
+.wave span:nth-child(8){ height:10px }
+
+/* Loader */
+.dots {
+  display: flex;
+  gap: 8px;
+  margin-top: 24px;
+}
+
+.dots span {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--blue);
+}
+
+/* Prompt text */
+.quote {
+  max-width: 265px;
+  font-size: 18px;
+  line-height: 1.35;
+  font-weight: 520;
+}
+
+/* Progress */
+.progress {
+  width: 180px;
+  height: 5px;
+
+  background: #24272c;
+  border-radius: 10px;
+
+  margin-top: 18px;
+  overflow: hidden;
+}
+
+.progress span {
+  display: block;
+  height: 100%;
+  width: 60%;
+  background: var(--green);
+}
+
+/* Approval / command card */
+.card {
+  width: 245px;
+  padding: 13px 15px;
+
+  border-radius: 14px;
+
+  background: var(--surface);
+  border: 1px solid #25282d;
+
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+/* Minimal activity indicator */
+.activity {
+  display: flex;
+  gap: 5px;
+  margin-top: 18px;
+}
+
+.activity span {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--green);
+}
+
+/* Loop icon container */
+.ring {
+  width: 66px;
+  height: 66px;
+
+  border-radius: 50%;
+  border: 1px solid #262a30;
+
+  color: var(--purple);
+
+  display: flex;
+  justify-content: center;
+  align-items: center;
+
+  margin-bottom: 14px;
+}
+
+/* Notification overlay */
+.notification {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  top: 58px;
+
+  padding: 16px;
+
+  border-radius: 14px;
+
+  background: #15181d;
+  border: 1px solid #272b31;
+
+  box-shadow: 0 12px 28px rgba(0,0,0,.45);
+}
+
+.notification-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 9px;
+}
+
+.notification-title {
+  font-size: 16px;
+  font-weight: 620;
+}
+
+.notification-text {
+  color: #a7abb3;
+  font-size: 12px;
+}
+
+.notification-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  color: var(--green);
+  background: rgba(40,231,95,.09);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.notification-icon .icon {
+  width: 18px;
+  height: 18px;
+}
+
+/* Compact list */
+.task-list {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.task-row {
+  height: 33px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+
+  padding: 0 11px;
+
+  background: #111317;
+  border: 1px solid #1f2227;
+  border-radius: 9px;
+
+  font-size: 12px;
+}
+
+.task-row span:last-child {
+  color: var(--muted);
+}
+
+@media(max-width: 600px) {
+  body { padding: 20px; }
+  .grid { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+
+<body>
+
+<h1>Agent Controller</h1>
+<div class="intro">
+  Minimal ES3C28P interface · 320 × 240 rectangular landscape · no emoji
+</div>
+
+<div class="grid">
+
+<!-- 1 HOME -->
+<div class="mockup">
+  <h3>1. Home</h3>
+  <div class="screen">
+    <div class="top">
+      <span>Agent</span>
+      <span class="green">Ready</span>
+    </div>
+
+    <div class="center">
+      <div class="mic">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="9" y="3" width="6" height="11" rx="3"></rect>
+          <path d="M6.5 11.5C6.5 15.1 8.9 17.5 12 17.5C15.1 17.5 17.5 15.1 17.5 11.5"></path>
+          <line x1="12" y1="17.5" x2="12" y2="21"></line>
+          <line x1="9" y1="21" x2="15" y2="21"></line>
+        </svg>
+      </div>
+
+      <div class="medium" style="margin-top:14px;">Speak a task</div>
+      <div class="description">Tap to start</div>
+    </div>
+
+    <div class="bottom">
+      <button>Tasks</button>
+      <button>Loops</button>
+      <button>Goals</button>
+    </div>
+  </div>
+</div>
+
+<!-- 2 LISTENING -->
+<div class="mockup">
+  <h3>2. Listening</h3>
+  <div class="screen">
+    <div class="top">
+      <span>Voice</span>
+      <span>00:07</span>
+    </div>
+
+    <div class="center">
+      <div class="big green">Listening</div>
+
+      <div class="wave">
+        <span></span><span></span><span></span><span></span>
+        <span></span><span></span><span></span><span></span>
+      </div>
+
+      <div class="description">Speak naturally</div>
+    </div>
+
+    <div class="bottom">
+      <button class="danger">Stop</button>
+    </div>
+  </div>
+</div>
+
+<!-- 3 TRANSCRIBING -->
+<div class="mockup">
+  <h3>3. Local transcription</h3>
+  <div class="screen">
+    <div class="top">
+      <span>Local</span>
+      <span>en-US</span>
+    </div>
+
+    <div class="center">
+      <div class="big blue">Transcribing</div>
+
+      <div class="dots">
+        <span></span><span></span><span></span>
+      </div>
+
+      <div class="description">Processing on your Mac</div>
+    </div>
+  </div>
+</div>
+
+<!-- 4 TASK PREVIEW -->
+<div class="mockup">
+  <h3>4. Task preview</h3>
+  <div class="screen">
+    <div class="top">
+      <span>New task</span>
+      <span>agent-app</span>
+    </div>
+
+    <div class="center">
+      <div class="quote">
+        Add dark mode and remember the user's preference.
+      </div>
+    </div>
+
+    <div class="bottom">
+      <button>Workspace</button>
+      <button class="primary">Start</button>
+    </div>
+  </div>
+</div>
+
+<!-- 5 QUEUED -->
+<div class="mockup">
+  <h3>5. Queued</h3>
+  <div class="screen">
+    <div class="top">
+      <span>Task #1294</span>
+      <span>agent-app</span>
+    </div>
+
+    <div class="center">
+      <div class="big yellow">Queued</div>
+      <div class="description">Position 3</div>
+    </div>
+
+    <div class="bottom">
+      <button class="neutral">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<!-- 6 RUNNING -->
+<div class="mockup">
+  <h3>6. Running</h3>
+  <div class="screen">
+    <div class="top">
+      <span>Task #1294</span>
+      <span>02:14</span>
+    </div>
+
+    <div class="center">
+      <div class="label">Turn 3</div>
+      <div class="big green">Running</div>
+      <div class="description">Improving API latency</div>
+
+      <div class="activity">
+        <span></span><span></span><span></span>
+      </div>
+    </div>
+
+    <div class="bottom">
+      <button class="danger">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<!-- 7 WAITING -->
+<div class="mockup">
+  <h3>7. Waiting</h3>
+  <div class="screen">
+    <div class="top">
+      <span>Task #1294</span>
+      <span class="yellow">Waiting</span>
+    </div>
+
+    <div class="center">
+      <div class="big yellow">Waiting</div>
+      <div class="description">Codex needs your input</div>
+    </div>
+
+    <div class="bottom">
+      <button class="primary-blue">View</button>
+    </div>
+  </div>
+</div>
+
+<!-- 8 APPROVAL -->
+<div class="mockup">
+  <h3>8. Approval</h3>
+  <div class="screen">
+    <div class="top">
+      <span>Task #1294</span>
+      <span class="yellow">Approval</span>
+    </div>
+
+    <div class="center">
+      <div class="label yellow">Approval required</div>
+
+      <div class="card">
+        Allow Codex to run
+        <br><br>
+        <strong>npm run build</strong>
+      </div>
+    </div>
+
+    <div class="bottom">
+      <button class="danger">Reject</button>
+      <button class="primary">Approve</button>
+    </div>
+  </div>
+</div>
+
+<!-- 9 QUESTION -->
+<div class="mockup">
+  <h3>9. Question</h3>
+  <div class="screen">
+    <div class="top">
+      <span>Codex</span>
+      <span class="blue">Question</span>
+    </div>
+
+    <div class="center">
+      <div class="quote">
+        Which theme should be the default?
+      </div>
+    </div>
+
+    <div class="bottom">
+      <button>Light</button>
+      <button class="primary-blue">Dark</button>
+    </div>
+  </div>
+</div>
+
+<!-- 10 COMPLETED -->
+<div class="mockup">
+  <h3>10. Completed</h3>
+  <div class="screen">
+    <div class="top">
+      <span>Task #1294</span>
+      <span>2m 34s</span>
+    </div>
+
+    <div class="center">
+      <svg class="icon large green" viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="8.5"></circle>
+        <path d="M8.3 12.2L10.7 14.6L15.9 9.4"></path>
+      </svg>
+
+      <div class="big green" style="margin-top:10px;">Done</div>
+      <div class="description">All checks passed</div>
+    </div>
+
+    <div class="bottom">
+      <button class="primary">View</button>
+    </div>
+  </div>
+</div>
+
+<!-- 11 FAILED -->
+<div class="mockup">
+  <h3>11. Failed</h3>
+  <div class="screen">
+    <div class="top">
+      <span>Task #1293</span>
+      <span>Turn 3</span>
+    </div>
+
+    <div class="center">
+      <svg class="icon large red" viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="8.5"></circle>
+        <line x1="12" y1="7.5" x2="12" y2="13"></line>
+        <circle cx="12" cy="16.5" r=".6" fill="currentColor" stroke="none"></circle>
+      </svg>
+
+      <div class="big red" style="margin-top:10px;">Failed</div>
+      <div class="description">Build failed</div>
+    </div>
+
+    <div class="bottom">
+      <button>Logs</button>
+      <button class="primary-blue">Retry</button>
+    </div>
+  </div>
+</div>
+
+<!-- 12 CANCELLED -->
+<div class="mockup">
+  <h3>12. Cancelled</h3>
+  <div class="screen">
+    <div class="top">
+      <span>Task #1292</span>
+      <span>Stopped</span>
+    </div>
+
+    <div class="center">
+      <svg class="icon large" viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="8.5"></circle>
+        <line x1="8.5" y1="8.5" x2="15.5" y2="15.5"></line>
+        <line x1="15.5" y1="8.5" x2="8.5" y2="15.5"></line>
+      </svg>
+
+      <div class="big" style="margin-top:10px;">Cancelled</div>
+      <div class="description">Cancelled by you</div>
+    </div>
+
+    <div class="bottom">
+      <button>Dismiss</button>
+    </div>
+  </div>
+</div>
+
+<!-- 13 TASKS LIST -->
+<div class="mockup">
+  <h3>13. Tasks</h3>
+  <div class="screen">
+    <div class="top">
+      <span>Tasks</span>
+      <span>4 active</span>
+    </div>
+
+    <div class="center" style="justify-content:flex-start; padding-top:16px;">
+      <div class="task-list">
+        <div class="task-row">
+          <span>api-latency</span>
+          <span class="green">Running</span>
+        </div>
+        <div class="task-row">
+          <span>db-migration</span>
+          <span class="yellow">Waiting</span>
+        </div>
+        <div class="task-row">
+          <span>docs-cleanup</span>
+          <span class="yellow">Queued</span>
+        </div>
+        <div class="task-row">
+          <span>refactor-auth</span>
+          <span>Done</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="bottom">
+      <button>Back</button>
+    </div>
+  </div>
+</div>
+
+<!-- 14 LOOP -->
+<div class="mockup">
+  <h3>14. Loop</h3>
+  <div class="screen">
+    <div class="top">
+      <span>Loop</span>
+      <span class="purple">Active</span>
+    </div>
+
+    <div class="center">
+      <div class="ring">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M18.5 8A7 7 0 0 0 6.5 6.5L5 8"></path>
+          <polyline points="5 4.5 5 8 8.5 8"></polyline>
+          <path d="M5.5 16A7 7 0 0 0 17.5 17.5L19 16"></path>
+          <polyline points="19 19.5 19 16 15.5 16"></polyline>
+        </svg>
+      </div>
+
+      <div class="medium">Daily Digest</div>
+      <div class="description">Tomorrow · 9:00 AM</div>
+    </div>
+
+    <div class="bottom">
+      <button>Pause</button>
+      <button class="primary-purple">Run now</button>
+    </div>
+  </div>
+</div>
+
+<!-- 15 GOAL -->
+<div class="mockup">
+  <h3>15. Goal</h3>
+  <div class="screen">
+    <div class="top">
+      <span>Goal</span>
+      <span class="green">Active</span>
+    </div>
+
+    <div class="center">
+      <div class="medium">Dark Mode Rollout</div>
+
+      <div class="progress">
+        <span></span>
+      </div>
+
+      <div class="description">3 / 5 acceptance checks</div>
+    </div>
+
+    <div class="bottom">
+      <button>Details</button>
+    </div>
+  </div>
+</div>
+
+<!-- 16 GOAL COMPLETE -->
+<div class="mockup">
+  <h3>16. Goal completed</h3>
+  <div class="screen">
+    <div class="top">
+      <span>Goal</span>
+      <span class="green">Complete</span>
+    </div>
+
+    <div class="center">
+      <svg class="icon large green" viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="8.5"></circle>
+        <path d="M8.3 12.2L10.7 14.6L15.9 9.4"></path>
+      </svg>
+
+      <div class="big green" style="margin-top:10px;">Goal met</div>
+      <div class="description">5 / 5 acceptance checks passed</div>
+    </div>
+
+    <div class="bottom">
+      <button class="primary">View</button>
+    </div>
+  </div>
+</div>
+
+<!-- 17 GLOBAL NOTIFICATION -->
+<div class="mockup">
+  <h3>17. Global completion notification</h3>
+  <div class="screen">
+
+    <div class="top">
+      <span>Agent</span>
+      <span>Tasks</span>
+    </div>
+
+    <!-- underlying screen -->
+    <div class="center" style="opacity:.25;">
+      <div class="medium">Tasks</div>
+      <div class="description">Current screen remains in place</div>
+    </div>
+
+    <!-- overlay -->
+    <div class="notification">
+      <div class="notification-head">
+        <div class="notification-icon">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="8.5"></circle>
+            <path d="M8.3 12.2L10.7 14.6L15.9 9.4"></path>
+          </svg>
+        </div>
+
+        <div>
+          <div class="notification-title">Task completed</div>
+          <div class="notification-text">api-latency</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="bottom">
+      <button>Dismiss</button>
+      <button class="primary">View</button>
+    </div>
+  </div>
+</div>
+
+<!-- 18 VOICE REPLY -->
+<div class="mockup">
+  <h3>18. Voice reply</h3>
+  <div class="screen">
+    <div class="top">
+      <span>Reply</span>
+      <span>Task #1294</span>
+    </div>
+
+    <div class="center">
+      <div class="mic">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="9" y="3" width="6" height="11" rx="3"></rect>
+          <path d="M6.5 11.5C6.5 15.1 8.9 17.5 12 17.5C15.1 17.5 17.5 15.1 17.5 11.5"></path>
+          <line x1="12" y1="17.5" x2="12" y2="21"></line>
+          <line x1="9" y1="21" x2="15" y2="21"></line>
+        </svg>
+      </div>
+
+      <div class="medium" style="margin-top:14px;">Answer Codex</div>
+      <div class="description">Tap to speak</div>
+    </div>
+
+    <div class="bottom">
+      <button>Cancel</button>
+    </div>
+  </div>
+</div>
+
+</div>
+
+</body>
+</html>

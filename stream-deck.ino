@@ -8,7 +8,9 @@
 #include "src/drivers/DisplayPower.h"
 #include "src/drivers/TouchController.h"
 #include "src/services/HostLink.h"
+#include "src/services/VoiceCapture.h"
 #include "src/ui/DeckUI.h"
+#include "src/ui/NotificationOverlay.h"
 
 namespace {
 
@@ -17,6 +19,14 @@ bool touchAvailable = false;
 }  // namespace
 
 void setup() {
+  // Register the CDC/HID interfaces before display, touch, or audio setup.
+  // This keeps the control link available while peripherals initialize and
+  // lets the companion report a startup fault instead of timing out silently.
+  HostLink::begin();
+  ConsumerControl.begin();
+  Keyboard.begin();
+  USB.begin();
+
   DisplayPower::begin();
   ActionConfig::begin();
 
@@ -30,6 +40,7 @@ void setup() {
   display.begin(40000000);
   display.invertDisplay(true);
   display.setRotation(3);
+  NotificationOverlay::begin();
 
   TouchController::begin();
   touchAvailable = TouchController::isConnected();
@@ -39,10 +50,7 @@ void setup() {
     DeckUI::showTouchUnavailable();
   }
 
-  HostLink::begin();
-  ConsumerControl.begin();
-  Keyboard.begin();
-  USB.begin();
+  VoiceCapture::begin();
 
   // Give macOS time to recognize USB HID.
   delay(1000);
@@ -51,6 +59,7 @@ void setup() {
 void loop() {
   DisplayPower::update();
   HostLink::update();
+  VoiceCapture::update();
   DeckUI::update();
 
   if (!touchAvailable) {

@@ -37,6 +37,9 @@ final class CompanionController: ObservableObject {
     private let defaults: UserDefaults
     private var service: CompanionService?
     private var serviceID = UUID()
+    private var protocolV2Ready = false
+    var deckFrameHandler: ((DeckFrame) -> Void)?
+    var deckReadyHandler: (() -> Void)?
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -121,6 +124,11 @@ final class CompanionController: ObservableObject {
         errorMessage = nil
     }
 
+    func sendDeckFrame(type: DeckMessageType, payload: Data) {
+        guard protocolV2Ready else { return }
+        service?.sendDeckFrame(type: type, payload: payload)
+    }
+
     private func currentConfiguration() throws -> CompanionConfiguration {
         try CompanionConfiguration.validated(
             automaticPort: automaticPort,
@@ -157,10 +165,12 @@ final class CompanionController: ObservableObject {
             connectionState = state
             switch state {
             case .connected:
+                protocolV2Ready = false
                 if deckConfigurationSyncState != .syncing {
                     syncDeckButtons()
                 }
             case .searching, .stopped:
+                protocolV2Ready = false
                 deckConfigurationSyncState = .waiting
             }
         case .telemetrySent(let date):
@@ -171,6 +181,14 @@ final class CompanionController: ObservableObject {
             deckConfigurationSyncState = .synced(date)
         case .deckConfigurationFailed:
             deckConfigurationSyncState = .waiting
+        case .deckFrameReceived(let frame):
+            if frame.type == .hello,
+               frame.payload.first == DeckProtocolV2.version {
+                protocolV2Ready = true
+                deckReadyHandler?()
+            } else {
+                deckFrameHandler?(frame)
+            }
         }
     }
 

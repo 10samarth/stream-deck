@@ -10,6 +10,7 @@ void update();
 // Records activity and restores normal brightness. Returns true when the touch
 // was used to wake a dimmed or dark display and should not trigger a UI action.
 bool wakeFromTouch();
+void wakeForNotification();
 
 uint8_t normalBrightness();
 uint8_t dimBrightness();

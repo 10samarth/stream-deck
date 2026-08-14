@@ -1307,6 +1307,15 @@ bool isOpen() {
   return visible;
 }
 
+void redraw() {
+  if (!visible) {
+    return;
+  }
+  const LiveData::Snapshot state = LiveData::snapshot();
+  display.fillScreen(BG);
+  prepareCurrentPage(state);
+}
+
 void handleTouch(int16_t touchX, int16_t touchY) {
   if (!visible) {
     return;

@@ -5,7 +5,9 @@
 namespace PomodoroApp {
 
 void open();
+void close();
 bool isOpen();
+void redraw();
 bool isRunning();
 uint32_t secondsRemaining();
 uint32_t phaseDurationSeconds();

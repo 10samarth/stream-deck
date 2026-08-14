@@ -96,7 +96,8 @@ void populateDefaults(StoredProfile& profile) {
             rgb565(45, 75, 100), "Settings", "");
   setAction(profile.actions[13], ACTION_KIND_DASHBOARD, ACTION_DASHBOARD,
             rgb565(28, 92, 76), "Dashboard", "");
-  setAction(profile.actions[14], ACTION_KIND_NONE, ACTION_NONE, 0, "", "");
+  setAction(profile.actions[14], ACTION_KIND_AGENT, ACTION_AGENT,
+            rgb565(48, 91, 180), "Agent", "");
   setAction(profile.actions[15], ACTION_KIND_NONE, ACTION_NONE, 0, "", "");
 }
 
@@ -129,6 +130,7 @@ bool isSupportedIcon(ActionId icon) {
     case ACTION_DASHBOARD:
     case ACTION_CUSTOM_APP:
     case ACTION_CUSTOM_URL:
+    case ACTION_AGENT:
       return true;
   }
   return false;
@@ -151,7 +153,7 @@ bool isPrintableText(const char* text, size_t maximumLength) {
 bool isValidAction(const DeckAction& action) {
   if (
     action.kind < ACTION_KIND_NONE ||
-    action.kind > ACTION_KIND_DASHBOARD ||
+    action.kind > ACTION_KIND_AGENT ||
     !isSupportedIcon(action.icon) ||
     !isPrintableText(action.label, ACTION_LABEL_SIZE - 1) ||
     !isPrintableText(action.target, ACTION_TARGET_SIZE - 1)
