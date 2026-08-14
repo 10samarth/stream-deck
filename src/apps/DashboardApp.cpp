@@ -9,6 +9,7 @@
 #include "../config/DeckConfig.h"
 #include "../core/Hardware.h"
 #include "../services/LiveData.h"
+#include "../ui/FontScale.h"
 
 namespace {
 
@@ -153,7 +154,7 @@ void centerTextOn(
   uint16_t textWidth;
   uint16_t textHeight;
 
-  surface.setTextSize(textSize);
+  FontScale::setTextSize(surface, textSize);
   surface.setTextColor(color);
   surface.setTextWrap(false);
   surface.getTextBounds(
@@ -379,7 +380,7 @@ void drawClockStatus(const LiveData::Snapshot& state) {
   display.fillRect(0, 0, DeckConfig::SCREEN_WIDTH, 28, CLOCK_LCD);
   display.setTextWrap(false);
   display.setTextColor(CLOCK_LCD_DARK);
-  display.setTextSize(2);
+  FontScale::setTextSize(display, 2);
   if (state.dateValid) {
     char date[16];
     snprintf(
@@ -413,7 +414,7 @@ void drawClockStatus(const LiveData::Snapshot& state) {
   } else {
     snprintf(temperature, sizeof(temperature), "--");
   }
-  display.setTextSize(2);
+  FontScale::setTextSize(display, 2);
   display.setCursor(8, 213);
   display.print(temperature);
 
@@ -496,7 +497,7 @@ void drawClockHour(uint8_t hour, bool force) {
   if (force || periodChanged) {
     display.fillRect(246, 78, 30, 14, CLOCK_LCD);
     display.setTextColor(CLOCK_LCD_DARK);
-    display.setTextSize(1);
+    FontScale::setTextSize(display, 1);
     display.setCursor(248, 82);
     display.print(hour < 12 ? "AM" : "PM");
   }
@@ -656,7 +657,7 @@ void appendMetricSample(uint16_t cpu, uint16_t ram) {
 void drawSystemStatic() {
   display.fillRoundRect(8, SYSTEM_CARD_Y, 148, 58, 10, PANEL_BG);
   display.fillRoundRect(164, SYSTEM_CARD_Y, 148, 58, 10, PANEL_BG);
-  display.setTextSize(1);
+  FontScale::setTextSize(display, 1);
   display.setTextColor(TEXT_MUTED);
   display.setCursor(18, SYSTEM_CARD_Y + 10);
   display.print("CPU");

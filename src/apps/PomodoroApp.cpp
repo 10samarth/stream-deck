@@ -4,6 +4,7 @@
 
 #include "../config/DeckConfig.h"
 #include "../core/Hardware.h"
+#include "../ui/FontScale.h"
 
 namespace {
 
@@ -71,7 +72,7 @@ void centerText(
   uint16_t textWidth;
   uint16_t textHeight;
 
-  display.setTextSize(textSize);
+  FontScale::setTextSize(display, textSize);
   display.setTextColor(color);
   display.setTextWrap(false);
 

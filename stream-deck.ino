@@ -6,10 +6,12 @@
 #include "src/config/DeckConfig.h"
 #include "src/core/Hardware.h"
 #include "src/drivers/DisplayPower.h"
+#include "src/drivers/StatusLight.h"
 #include "src/drivers/TouchController.h"
 #include "src/services/HostLink.h"
 #include "src/services/VoiceCapture.h"
 #include "src/ui/DeckUI.h"
+#include "src/ui/FontScale.h"
 #include "src/ui/NotificationOverlay.h"
 
 namespace {
@@ -28,6 +30,8 @@ void setup() {
   USB.begin();
 
   DisplayPower::begin();
+  FontScale::begin();
+  StatusLight::begin();
   ActionConfig::begin();
 
   SPI.begin(
@@ -61,6 +65,7 @@ void loop() {
   HostLink::update();
   VoiceCapture::update();
   DeckUI::update();
+  StatusLight::update();
 
   if (!touchAvailable) {
     delay(100);

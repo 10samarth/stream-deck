@@ -88,6 +88,7 @@ final class AgentHarnessController: ObservableObject {
     private var schedulerTask: Task<Void, Never>?
     private var loopIdByTaskId: [UUID: UUID] = [:]
     private var goalIdByTaskId: [UUID: UUID] = [:]
+    private var taskIdsPendingDeletion: Set<UUID> = []
     private var goalIdsResumingCurrentIteration: Set<UUID> = []
     private var taskIdsResumingCurrentTurn: Set<UUID> = []
     private let goalVerifier = GoalVerifier()
@@ -398,6 +399,39 @@ final class AgentHarnessController: ObservableObject {
                 self.failTask(taskId, message: error.localizedDescription)
             }
         }
+    }
+
+    func deleteTask(_ id: UUID) {
+        guard let task = task(withId: id) else { return }
+        guard !task.state.isTerminal else {
+            removeTask(id)
+            return
+        }
+
+        if task.state == .queued {
+            removeTask(id)
+            return
+        }
+
+        guard task.threadId != nil, task.turnId != nil else {
+            errorMessage = "The task is still starting. Try deleting it again once it is running."
+            return
+        }
+        taskIdsPendingDeletion.insert(id)
+        cancel(taskId: id)
+    }
+
+    private func removeTask(_ id: UUID) {
+        taskIdsPendingDeletion.remove(id)
+        tasks.removeAll { $0.id == id }
+        deckSnapshotFingerprints.removeValue(forKey: id)
+        deckInteractionFingerprints.removeValue(forKey: id)
+        loopIdByTaskId.removeValue(forKey: id)
+        goalIdByTaskId.removeValue(forKey: id)
+        automationDocument.notificationAcknowledgements.removeAll {
+            $0.taskId == id
+        }
+        schedulePersistence(immediate: true)
     }
 
     func decideApproval(
@@ -993,14 +1027,20 @@ final class AgentHarnessController: ObservableObject {
         let task = tasks[index]
         let isGoalTask = goalIdByTaskId[task.id] != nil
         sendSnapshot(task)
-        // Keep a desktop-app task at the front of the deck list when a
-        // companion-owned task changes at the same time.
-        syncDesktopDeck(force: true)
+        // The changed companion task was already sent above. Keep desktop
+        // snapshots fingerprint-gated to avoid redundant deck redraws.
+        syncDesktopDeck()
         sendInteraction(task)
         mirrorGoalState(for: task)
         if previousState != task.state && task.state.isTerminal {
             recordLoopCompletion(task)
             recordGoalCompletion(task)
+        }
+        let shouldDelete = task.state.isTerminal &&
+            taskIdsPendingDeletion.remove(task.id) != nil
+        if shouldDelete {
+            removeTask(task.id)
+            return
         }
         if previousState != task.state && task.state.isTerminal && !isGoalTask {
             prepareNotification(for: task.id)

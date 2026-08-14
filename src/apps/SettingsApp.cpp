@@ -5,6 +5,7 @@
 #include "../config/DeckConfig.h"
 #include "../core/Hardware.h"
 #include "../drivers/DisplayPower.h"
+#include "../ui/FontScale.h"
 
 namespace {
 
@@ -40,7 +41,7 @@ void centerText(
   uint16_t textWidth;
   uint16_t textHeight;
 
-  display.setTextSize(textSize);
+  FontScale::setTextSize(display, textSize);
   display.setTextColor(color);
   display.setTextWrap(false);
   display.getTextBounds(
@@ -175,19 +176,21 @@ void drawValueRow(
   const char* label,
   const char* value
 ) {
-  display.fillRect(0, y, DeckConfig::SCREEN_WIDTH, 43, BG);
-  display.setTextSize(1);
+  constexpr int16_t ROW_HEIGHT = 40;
+
+  display.fillRect(0, y, DeckConfig::SCREEN_WIDTH, ROW_HEIGHT, BG);
+  FontScale::setTextSize(display, 1);
   display.setTextColor(TEXT_MUTED);
   display.setTextWrap(false);
-  display.setCursor(10, y + 7);
+  display.setCursor(10, y + 4);
   display.print(label);
   display.setTextColor(TEXT_PRIMARY);
-  display.setTextSize(2);
-  display.setCursor(10, y + 21);
+  FontScale::setTextSize(display, 2);
+  display.setCursor(10, y + 15);
   display.print(value);
 
-  drawControl(220, y + 2, 42, "-");
-  drawControl(270, y + 2, 42, "+", true);
+  drawControl(220, y + 1, 42, "-");
+  drawControl(270, y + 1, 42, "+", true);
 }
 
 void drawAdvancedScreen() {
@@ -201,7 +204,7 @@ void drawAdvancedScreen() {
     "%u%%",
     static_cast<unsigned int>(DisplayPower::dimBrightness())
   );
-  drawValueRow(38, "DIM BRIGHTNESS", value);
+  drawValueRow(34, "DIM BRIGHTNESS", value);
 
   snprintf(
     value,
@@ -209,7 +212,7 @@ void drawAdvancedScreen() {
     "%u MIN",
     static_cast<unsigned int>(DisplayPower::dimAfterMinutes())
   );
-  drawValueRow(85, "DIM AFTER", value);
+  drawValueRow(75, "DIM AFTER", value);
 
   snprintf(
     value,
@@ -217,17 +220,19 @@ void drawAdvancedScreen() {
     "%u MIN",
     static_cast<unsigned int>(DisplayPower::offAfterMinutes())
   );
-  drawValueRow(132, "SCREEN OFF AFTER", value);
+  drawValueRow(116, "SCREEN OFF AFTER", value);
 
-  drawControl(7, 190, 98, "BACK");
+  drawValueRow(157, "FONT SIZE", FontScale::label());
+
+  drawControl(7, 199, 98, "BACK");
   drawControl(
     111,
-    190,
+    199,
     98,
     DisplayPower::alwaysOn() ? "AOD ON" : "AOD OFF",
     DisplayPower::alwaysOn()
   );
-  drawControl(215, 190, 98, "DEFAULTS");
+  drawControl(215, 199, 98, "DEFAULTS");
 }
 
 void adjustDimBrightness(bool increase) {
@@ -255,6 +260,18 @@ void adjustOffDelay(bool increase) {
       ? static_cast<uint8_t>(current + 5)
       : (current >= 5 ? static_cast<uint8_t>(current - 5) : 0)
   );
+}
+
+void adjustFontSize(bool increase) {
+  const int8_t current = FontScale::offset();
+  const int8_t next = increase
+    ? (current < FontScale::MAX_OFFSET
+      ? static_cast<int8_t>(current + 1)
+      : current)
+    : (current > FontScale::MIN_OFFSET
+      ? static_cast<int8_t>(current - 1)
+      : current);
+  FontScale::setOffset(next);
 }
 
 }  // namespace
@@ -326,7 +343,7 @@ bool handleTouch(int16_t touchX, int16_t touchY) {
     return false;
   }
 
-  if (touchY >= 180) {
+  if (touchY >= 198) {
     if (touchX < 107) {
       advanced = false;
       drawMainScreen();
@@ -335,6 +352,7 @@ bool handleTouch(int16_t touchX, int16_t touchY) {
       drawAdvancedScreen();
     } else {
       DisplayPower::restoreDefaults();
+      FontScale::setOffset(0);
       drawAdvancedScreen();
     }
     return false;
@@ -345,12 +363,14 @@ bool handleTouch(int16_t touchX, int16_t touchY) {
   }
 
   const bool increase = touchX >= 266;
-  if (touchY >= 38 && touchY < 81) {
+  if (touchY >= 34 && touchY < 74) {
     adjustDimBrightness(increase);
-  } else if (touchY >= 85 && touchY < 128) {
+  } else if (touchY >= 75 && touchY < 115) {
     adjustDimDelay(increase);
-  } else if (touchY >= 132 && touchY < 175) {
+  } else if (touchY >= 116 && touchY < 156) {
     adjustOffDelay(increase);
+  } else if (touchY >= 157 && touchY < 198) {
+    adjustFontSize(increase);
   } else {
     return false;
   }

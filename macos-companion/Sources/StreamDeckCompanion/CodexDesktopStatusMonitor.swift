@@ -198,6 +198,7 @@ private enum CodexDesktopSnapshotReader {
             }
 
             let payloadType = payload.string("type")
+                ?? (event.type == "turn_aborted" ? "turn_aborted" : nil)
             let turnId = payload.string("turn_id")
                 ?? payload.object("internal_chat_message_metadata_passthrough")?
                     .string("turn_id")
@@ -227,6 +228,11 @@ private enum CodexDesktopSnapshotReader {
                     ?? eventDate
                 observation.completedStatus = "completed"
                 observation.recap = payload.string("last_agent_message")
+            case "turn_aborted":
+                observation.completedAt = parseUnixDate(payload.integer("completed_at"))
+                    ?? eventDate
+                observation.completedStatus = "interrupted"
+                observation.activity = "Cancelled in Codex app"
             case "agent_message":
                 if let message = payload.string("message") {
                     observation.activity = compactActivity(message)
@@ -266,7 +272,14 @@ private enum CodexDesktopSnapshotReader {
             return nil
         }
 
-        let state: DeckTaskState = completedAt == nil ? .running : .completed
+        let state: DeckTaskState
+        if completedAt == nil {
+            state = .running
+        } else if turn.completedStatus == "interrupted" {
+            state = .cancelled
+        } else {
+            state = .completed
+        }
         let elapsed = completedAt.map {
             max(0, $0.timeIntervalSince(startedAt))
         } ?? max(0, now.timeIntervalSince(startedAt))
@@ -275,7 +288,13 @@ private enum CodexDesktopSnapshotReader {
         )
         let title = compactTitle(observation.record.title)
         let activity = compactActivity(
-            turn.activity ?? (state == .running ? "Working in Codex app" : "Completed in Codex app")
+            turn.activity ?? {
+                switch state {
+                case .running: return "Working in Codex app"
+                case .cancelled: return "Cancelled in Codex app"
+                default: return "Completed in Codex app"
+                }
+            }()
         )
         let recap = turn.recap.map { compactActivity($0) }
         return CodexDesktopTask(

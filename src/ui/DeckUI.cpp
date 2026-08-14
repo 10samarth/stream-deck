@@ -11,6 +11,7 @@
 #include "../apps/SettingsApp.h"
 #include "../config/DeckConfig.h"
 #include "../core/Hardware.h"
+#include "FontScale.h"
 #include "NotificationOverlay.h"
 
 #include "../assets/icons/chatgpt_icon.h"
@@ -153,7 +154,7 @@ void drawCustomAppIcon(const DeckButton& button) {
   display.fillCircle(left + 9, top + 7, 2, ILI9341_WHITE);
   display.fillCircle(left + 17, top + 7, 2, ILI9341_WHITE);
   display.setTextColor(ILI9341_WHITE);
-  display.setTextSize(2);
+  FontScale::setTextSize(display, 2);
   display.setTextWrap(false);
   display.setCursor(left + 21, top + 23);
   display.print("A");
@@ -182,7 +183,7 @@ void drawActionLabel(const DeckButton& button, const DeckAction& action) {
   int16_t boundsY;
   uint16_t textWidth;
   uint16_t textHeight;
-  display.setTextSize(1);
+  FontScale::setTextSize(display, 1);
   display.setTextColor(contrastingTextColor(action.color));
   display.setTextWrap(false);
   display.getTextBounds(
@@ -408,7 +409,7 @@ void showTouchUnavailable() {
     DeckConfig::SCREEN_HEIGHT,
     SCREEN_BG
   );
-  display.setTextSize(2);
+  FontScale::setTextSize(display, 2);
   display.setTextColor(ILI9341_RED);
   display.setCursor(55, 105);
   display.print("Touch not found");
@@ -519,6 +520,7 @@ void update() {
   if (NotificationOverlay::update()) {
     redrawCurrentSurface();
   }
+  AgentApp::syncStatusLight();
   if (NotificationOverlay::isVisible()) {
     return;
   }

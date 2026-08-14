@@ -49,6 +49,33 @@ void copyBoundedText(
   destination[copyLength] = '\0';
 }
 
+bool textEquals(
+  const char* destination,
+  const uint8_t* source,
+  uint8_t sourceLength
+) {
+  return strlen(destination) == sourceLength &&
+    (sourceLength == 0 || memcmp(destination, source, sourceLength) == 0);
+}
+
+bool usageEquals(
+  const AgentData::UsageSnapshot& left,
+  const AgentData::UsageSnapshot& right
+) {
+  return
+    left.available == right.available &&
+    left.reached == right.reached &&
+    left.primary.available == right.primary.available &&
+    left.primary.remainingPercent == right.primary.remainingPercent &&
+    left.primary.windowDurationMinutes == right.primary.windowDurationMinutes &&
+    strcmp(left.primary.resetAt, right.primary.resetAt) == 0 &&
+    left.secondary.available == right.secondary.available &&
+    left.secondary.remainingPercent == right.secondary.remainingPercent &&
+    left.secondary.windowDurationMinutes == right.secondary.windowDurationMinutes &&
+    strcmp(left.secondary.resetAt, right.secondary.resetAt) == 0 &&
+    strcmp(left.plan, right.plan) == 0;
+}
+
 int8_t findTask(uint32_t id) {
   for (uint8_t index = 0; index < activeTaskCount; index++) {
     if (tasks[index].id == id) {
@@ -129,6 +156,26 @@ bool applyTaskSnapshot(const uint8_t* payload, uint16_t length) {
 
   const uint32_t id = readUInt32LE(payload + 1);
   const int8_t existingIndex = findTask(id);
+  const uint8_t* text = payload + SNAPSHOT_HEADER_SIZE;
+
+  // The Agent UI advances elapsed time locally, so a companion refresh that
+  // only changes the reported base time does not need to invalidate the screen.
+  if (
+    existingIndex == 0 &&
+    tasks[0].state == static_cast<TaskState>(payload[5]) &&
+    textEquals(tasks[0].title, text, titleLength) &&
+    textEquals(tasks[0].activity, text + titleLength, activityLength) &&
+    textEquals(
+      tasks[0].recap,
+      text + titleLength + activityLength,
+      recapLength
+    )
+  ) {
+    tasks[0].elapsedSeconds = readUInt32LE(payload + 6);
+    tasks[0].receivedAtMillis = millis();
+    return true;
+  }
+
   uint8_t index;
   if (existingIndex >= 0) {
     // A refreshed snapshot is the most recently observed task. Keep it at
@@ -161,7 +208,6 @@ bool applyTaskSnapshot(const uint8_t* payload, uint16_t length) {
   task.elapsedSeconds = readUInt32LE(payload + 6);
   task.receivedAtMillis = millis();
 
-  const uint8_t* text = payload + SNAPSHOT_HEADER_SIZE;
   copyBoundedText(task.title, sizeof(task.title), text, titleLength);
   text += titleLength;
   copyBoundedText(task.activity, sizeof(task.activity), text, activityLength);
@@ -194,6 +240,20 @@ bool applyApproval(const uint8_t* payload, uint16_t length) {
 
   const uint32_t taskId = readUInt32LE(payload + 1);
   PendingInteraction& interaction = interactionSlot(taskId);
+  if (
+    interaction.kind == InteractionKind::APPROVAL &&
+    interaction.taskId == taskId &&
+    interaction.requestId == readUInt32LE(payload + 5) &&
+    interaction.approvalKind == payload[9] &&
+    textEquals(interaction.prompt, payload + APPROVAL_HEADER_SIZE, summaryLength) &&
+    textEquals(
+      interaction.detail,
+      payload + APPROVAL_HEADER_SIZE + summaryLength,
+      detailLength
+    )
+  ) {
+    return true;
+  }
   memset(&interaction, 0, sizeof(interaction));
   interaction.kind = InteractionKind::APPROVAL;
   interaction.taskId = taskId;
@@ -280,6 +340,7 @@ bool applyLoopSnapshot(const uint8_t* payload, uint16_t length) {
     return false;
   }
 
+  bool changed = activeLoopCount != count;
   size_t offset = 2;
   for (uint8_t index = 0; index < count; index++) {
     if (offset + 7 > length) {
@@ -295,9 +356,25 @@ bool applyLoopSnapshot(const uint8_t* payload, uint16_t length) {
       return false;
     }
 
+    const uint32_t id = readUInt32LE(payload + offset);
+    const bool enabled = payload[offset + 4] != 0;
+    if (
+      index >= activeLoopCount ||
+      loops[index].id != id ||
+      loops[index].enabled != enabled ||
+      !textEquals(loops[index].name, payload + offset + 7, nameLength) ||
+      !textEquals(
+        loops[index].nextRun,
+        payload + offset + 7 + nameLength,
+        nextRunLength
+      )
+    ) {
+      changed = true;
+    }
+
     LoopSnapshot& loop = loops[index];
-    loop.id = readUInt32LE(payload + offset);
-    loop.enabled = payload[offset + 4] != 0;
+    loop.id = id;
+    loop.enabled = enabled;
     copyBoundedText(
       loop.name,
       sizeof(loop.name),
@@ -319,7 +396,9 @@ bool applyLoopSnapshot(const uint8_t* payload, uint16_t length) {
     memset(&loops[index], 0, sizeof(loops[index]));
   }
   activeLoopCount = count;
-  dataGeneration++;
+  if (changed) {
+    dataGeneration++;
+  }
   return true;
 }
 
@@ -332,6 +411,7 @@ bool applyGoalSnapshot(const uint8_t* payload, uint16_t length) {
     return false;
   }
 
+  bool changed = activeGoalCount != count;
   size_t offset = 2;
   for (uint8_t index = 0; index < count; index++) {
     if (offset + 11 > length) {
@@ -348,11 +428,31 @@ bool applyGoalSnapshot(const uint8_t* payload, uint16_t length) {
       return false;
     }
 
+    const uint32_t id = readUInt32LE(payload + offset);
+    const GoalState state = static_cast<GoalState>(payload[offset + 4]);
+    const uint16_t iterationCount = readUInt16LE(payload + 5);
+    const uint16_t maximumIterations = readUInt16LE(payload + 7);
+    if (
+      index >= activeGoalCount ||
+      goals[index].id != id ||
+      goals[index].state != state ||
+      goals[index].iterationCount != iterationCount ||
+      goals[index].maximumIterations != maximumIterations ||
+      !textEquals(goals[index].name, payload + offset + 11, nameLength) ||
+      !textEquals(
+        goals[index].detail,
+        payload + offset + 11 + nameLength,
+        detailLength
+      )
+    ) {
+      changed = true;
+    }
+
     GoalSnapshot& goal = goals[index];
-    goal.id = readUInt32LE(payload + offset);
-    goal.state = static_cast<GoalState>(payload[offset + 4]);
-    goal.iterationCount = readUInt16LE(payload + 5);
-    goal.maximumIterations = readUInt16LE(payload + 7);
+    goal.id = id;
+    goal.state = state;
+    goal.iterationCount = iterationCount;
+    goal.maximumIterations = maximumIterations;
     copyBoundedText(
       goal.name,
       sizeof(goal.name),
@@ -374,7 +474,9 @@ bool applyGoalSnapshot(const uint8_t* payload, uint16_t length) {
     memset(&goals[index], 0, sizeof(goals[index]));
   }
   activeGoalCount = count;
-  dataGeneration++;
+  if (changed) {
+    dataGeneration++;
+  }
   return true;
 }
 
@@ -421,6 +523,9 @@ bool applyUsageSnapshot(const uint8_t* payload, uint16_t length) {
     text,
     secondaryResetLength
   );
+  if (usageEquals(usageSnapshot, next)) {
+    return true;
+  }
   usageSnapshot = next;
   dataGeneration++;
   return true;

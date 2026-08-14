@@ -2,13 +2,13 @@
 
 #include <Adafruit_ILI9341.h>
 #include <cstring>
-#include <esp32-hal-rgb-led.h>
 
-#include "../config/DeckConfig.h"
 #include "../core/Hardware.h"
 #include "../drivers/DisplayPower.h"
+#include "../drivers/StatusLight.h"
 #include "../services/AgentData.h"
 #include "../services/HostLink.h"
+#include "../ui/FontScale.h"
 
 namespace {
 
@@ -70,6 +70,26 @@ void copyText(
   destination[copyLength] = '\0';
 }
 
+void printClipped(const char* text, uint8_t maximum) {
+  if (text == nullptr || maximum == 0) {
+    return;
+  }
+  uint8_t length = 0;
+  while (length < maximum && text[length] != '\0') {
+    length++;
+  }
+  const bool truncated = text[length] != '\0';
+  if (truncated && maximum > 3) {
+    length = static_cast<uint8_t>(maximum - 3);
+  }
+  for (uint8_t index = 0; index < length; index++) {
+    display.write(static_cast<uint8_t>(text[index]));
+  }
+  if (truncated && maximum > 3) {
+    display.print("...");
+  }
+}
+
 const char* outcomeLabel() {
   switch (outcome) {
     case AgentData::TaskState::COMPLETED: return "TASK COMPLETED";
@@ -97,17 +117,18 @@ uint16_t outcomeColor() {
 
 void setUnreadIndicator(bool enabled) {
   if (!enabled) {
-    rgbLedWrite(DeckConfig::RGB_STATUS_LED, 0, 0, 0);
-  } else if (outcome == AgentData::TaskState::COMPLETED) {
-    rgbLedWrite(DeckConfig::RGB_STATUS_LED, 0, 20, 4);
-  } else if (
-    outcome == AgentData::TaskState::WAITING_FOR_APPROVAL ||
-    outcome == AgentData::TaskState::WAITING_FOR_ANSWER
-  ) {
-    rgbLedWrite(DeckConfig::RGB_STATUS_LED, 18, 8, 0);
-  } else {
-    rgbLedWrite(DeckConfig::RGB_STATUS_LED, 20, 0, 0);
+    StatusLight::clearNotification();
+    return;
   }
+  const StatusLight::TaskState state =
+    outcome == AgentData::TaskState::COMPLETED
+      ? StatusLight::TaskState::COMPLETED
+      : outcome == AgentData::TaskState::FAILED
+        ? StatusLight::TaskState::FAILED
+        : outcome == AgentData::TaskState::CANCELLED
+          ? StatusLight::TaskState::CANCELLED
+          : StatusLight::TaskState::WAITING;
+  StatusLight::showNotification(state);
 }
 
 void acknowledgeNotification() {
@@ -153,21 +174,22 @@ void draw() {
   );
 
   display.setTextWrap(false);
-  display.setTextSize(1);
+  FontScale::setTextSize(display, 1);
   display.setTextColor(outcomeColor());
   display.setCursor(25, 61);
   display.print(outcomeLabel());
 
-  display.setTextSize(2);
+  FontScale::setTextSize(display, 2);
   display.setTextColor(ILI9341_WHITE);
   display.setCursor(25, 80);
-  display.print(title);
+  printClipped(title, 22);
 
   display.setTextWrap(true);
-  display.setTextSize(1);
+  FontScale::setTextSize(display, 1);
   display.setTextColor(SECONDARY_TEXT);
   display.setCursor(25, 109);
-  display.print(recap);
+  display.setTextWrap(false);
+  printClipped(recap, 46);
 
   display.setTextWrap(false);
   display.fillRoundRect(

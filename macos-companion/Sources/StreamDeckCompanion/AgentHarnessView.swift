@@ -707,13 +707,20 @@ private struct AgentTaskCard: View {
                     questionView(request)
                 }
 
-                if task.state.isCancellable {
-                    HStack {
-                        Spacer()
+                HStack {
+                    Spacer()
+                    if task.state.isCancellable {
                         Button("Cancel Task", role: .destructive) {
                             controller.cancel(taskId: task.id)
                         }
                     }
+                    Button(role: .destructive) {
+                        controller.deleteTask(task.id)
+                    } label: {
+                        Label(task.state.deleteActionTitle, systemImage: "trash")
+                    }
+                    .buttonStyle(.borderless)
+                    .help(task.state.deleteActionTitle)
                 }
             }
         }
@@ -872,6 +879,15 @@ private struct AgentCard<Content: View>: View {
 }
 
 private extension AgentTaskState {
+    var deleteActionTitle: String {
+        switch self {
+        case .completed, .failed, .cancelled:
+            return "Delete Task"
+        case .queued, .running, .waitingForApproval, .waitingForAnswer:
+            return "Cancel & Delete"
+        }
+    }
+
     var displayName: String {
         switch self {
         case .queued: return "Queued"
