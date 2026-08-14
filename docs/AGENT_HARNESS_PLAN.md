@@ -130,6 +130,15 @@ transport, generated protocol schemas, thread/turn APIs, and streamed events.
 - The firmware compiles with ESP32 Arduino core 3.3.11 for the ESP32-S3 N16R8
   profile (16 MB flash, OPI PSRAM, TinyUSB). Physical microphone, touch-latency,
   reconnect, and offline transcription tests remain required.
+- Account rate-limit snapshots are read from the local Codex app-server and
+  refreshed from its live updates. The deck now has a Usage screen showing
+  remaining percentage and reset date for the primary and secondary windows.
+- The companion now mirrors active tasks from the Codex desktop app's local
+  state database and rollout records. This is read-only: it brings the
+  desktop app's title, running/completed state, elapsed time, and latest
+  activity to the deck while keeping task controls on the desktop app. The
+  monitor is intentionally isolated so a Codex storage-format change can be
+  replaced without changing the companion-owned task pipeline.
 - The signed release companion app builds locally. The installed Command Line
   Tools currently contain a Swift compiler and Swift Testing framework from
   incompatible patch releases, so the test sources are retained but a fresh
@@ -201,6 +210,7 @@ macOS companion
   DeckLink <-> TaskOrchestrator <-> CodexAppServerClient
                    |                    |
                    |                    +-> local codex app-server
+                   +-> CodexDesktopStatusMonitor (read-only local mirror)
                    |
                    +-> LocalSpeechTranscriber
                    +-> LoopScheduler

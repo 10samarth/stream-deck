@@ -8,10 +8,17 @@ constexpr uint8_t SCHEMA_VERSION = 1;
 constexpr size_t SNAPSHOT_HEADER_SIZE = 13;
 constexpr size_t APPROVAL_HEADER_SIZE = 12;
 constexpr size_t QUESTION_HEADER_SIZE = 15;
+constexpr uint8_t SNAPSHOT_SCHEMA_VERSION = 1;
+constexpr size_t USAGE_HEADER_SIZE = 15;
 
 AgentData::TaskSnapshot tasks[AgentData::MAX_TASKS];
 AgentData::PendingInteraction interactions[AgentData::MAX_TASKS];
+AgentData::LoopSnapshot loops[AgentData::MAX_LOOPS];
+AgentData::GoalSnapshot goals[AgentData::MAX_GOALS];
+AgentData::UsageSnapshot usageSnapshot;
 uint8_t activeTaskCount = 0;
+uint8_t activeLoopCount = 0;
+uint8_t activeGoalCount = 0;
 uint32_t dataGeneration = 0;
 
 uint32_t readUInt32LE(const uint8_t* bytes) {
@@ -20,6 +27,11 @@ uint32_t readUInt32LE(const uint8_t* bytes) {
     (static_cast<uint32_t>(bytes[1]) << 8) |
     (static_cast<uint32_t>(bytes[2]) << 16) |
     (static_cast<uint32_t>(bytes[3]) << 24);
+}
+
+uint16_t readUInt16LE(const uint8_t* bytes) {
+  return static_cast<uint16_t>(bytes[0]) |
+    (static_cast<uint16_t>(bytes[1]) << 8);
 }
 
 void copyBoundedText(
@@ -85,7 +97,12 @@ namespace AgentData {
 void begin() {
   memset(tasks, 0, sizeof(tasks));
   memset(interactions, 0, sizeof(interactions));
+  memset(loops, 0, sizeof(loops));
+  memset(goals, 0, sizeof(goals));
+  memset(&usageSnapshot, 0, sizeof(usageSnapshot));
   activeTaskCount = 0;
+  activeLoopCount = 0;
+  activeGoalCount = 0;
   dataGeneration = 0;
 }
 
@@ -114,7 +131,19 @@ bool applyTaskSnapshot(const uint8_t* payload, uint16_t length) {
   const int8_t existingIndex = findTask(id);
   uint8_t index;
   if (existingIndex >= 0) {
-    index = static_cast<uint8_t>(existingIndex);
+    // A refreshed snapshot is the most recently observed task. Keep it at
+    // the front so the Agent Home card follows the live Codex task even when
+    // older local tasks are also stored on the deck.
+    index = 0;
+    if (existingIndex > 0) {
+      const TaskSnapshot refreshed = tasks[existingIndex];
+      for (uint8_t position = static_cast<uint8_t>(existingIndex);
+           position > 0;
+           position--) {
+        tasks[position] = tasks[position - 1];
+      }
+      tasks[0] = refreshed;
+    }
   } else {
     if (activeTaskCount < MAX_TASKS) {
       activeTaskCount++;
@@ -242,6 +271,161 @@ bool applyQuestion(const uint8_t* payload, uint16_t length) {
   return true;
 }
 
+bool applyLoopSnapshot(const uint8_t* payload, uint16_t length) {
+  if (payload == nullptr || length < 2 || payload[0] != SNAPSHOT_SCHEMA_VERSION) {
+    return false;
+  }
+  const uint8_t count = payload[1];
+  if (count > MAX_LOOPS) {
+    return false;
+  }
+
+  size_t offset = 2;
+  for (uint8_t index = 0; index < count; index++) {
+    if (offset + 7 > length) {
+      return false;
+    }
+    const uint8_t nameLength = payload[offset + 5];
+    const uint8_t nextRunLength = payload[offset + 6];
+    if (
+      nameLength >= LOOP_NAME_SIZE ||
+      nextRunLength >= LOOP_NEXT_RUN_SIZE ||
+      offset + 7 + nameLength + nextRunLength > length
+    ) {
+      return false;
+    }
+
+    LoopSnapshot& loop = loops[index];
+    loop.id = readUInt32LE(payload + offset);
+    loop.enabled = payload[offset + 4] != 0;
+    copyBoundedText(
+      loop.name,
+      sizeof(loop.name),
+      payload + offset + 7,
+      nameLength
+    );
+    copyBoundedText(
+      loop.nextRun,
+      sizeof(loop.nextRun),
+      payload + offset + 7 + nameLength,
+      nextRunLength
+    );
+    offset += 7 + nameLength + nextRunLength;
+  }
+  if (offset != length) {
+    return false;
+  }
+  for (uint8_t index = count; index < MAX_LOOPS; index++) {
+    memset(&loops[index], 0, sizeof(loops[index]));
+  }
+  activeLoopCount = count;
+  dataGeneration++;
+  return true;
+}
+
+bool applyGoalSnapshot(const uint8_t* payload, uint16_t length) {
+  if (payload == nullptr || length < 2 || payload[0] != SNAPSHOT_SCHEMA_VERSION) {
+    return false;
+  }
+  const uint8_t count = payload[1];
+  if (count > MAX_GOALS) {
+    return false;
+  }
+
+  size_t offset = 2;
+  for (uint8_t index = 0; index < count; index++) {
+    if (offset + 11 > length) {
+      return false;
+    }
+    const uint8_t nameLength = payload[offset + 9];
+    const uint8_t detailLength = payload[offset + 10];
+    if (
+      payload[offset + 4] > static_cast<uint8_t>(GoalState::FAILED) ||
+      nameLength >= GOAL_NAME_SIZE ||
+      detailLength >= GOAL_DETAIL_SIZE ||
+      offset + 11 + nameLength + detailLength > length
+    ) {
+      return false;
+    }
+
+    GoalSnapshot& goal = goals[index];
+    goal.id = readUInt32LE(payload + offset);
+    goal.state = static_cast<GoalState>(payload[offset + 4]);
+    goal.iterationCount = readUInt16LE(payload + 5);
+    goal.maximumIterations = readUInt16LE(payload + 7);
+    copyBoundedText(
+      goal.name,
+      sizeof(goal.name),
+      payload + offset + 11,
+      nameLength
+    );
+    copyBoundedText(
+      goal.detail,
+      sizeof(goal.detail),
+      payload + offset + 11 + nameLength,
+      detailLength
+    );
+    offset += 11 + nameLength + detailLength;
+  }
+  if (offset != length) {
+    return false;
+  }
+  for (uint8_t index = count; index < MAX_GOALS; index++) {
+    memset(&goals[index], 0, sizeof(goals[index]));
+  }
+  activeGoalCount = count;
+  dataGeneration++;
+  return true;
+}
+
+bool applyUsageSnapshot(const uint8_t* payload, uint16_t length) {
+  if (payload == nullptr || length < USAGE_HEADER_SIZE || payload[0] != SNAPSHOT_SCHEMA_VERSION) {
+    return false;
+  }
+  const uint8_t flags = payload[1];
+  const uint8_t primaryResetLength = payload[7];
+  const uint8_t secondaryResetLength = payload[13];
+  const uint8_t planLength = payload[14];
+  if (
+    primaryResetLength >= USAGE_RESET_SIZE ||
+    secondaryResetLength >= USAGE_RESET_SIZE ||
+    planLength >= USAGE_PLAN_SIZE ||
+    USAGE_HEADER_SIZE + primaryResetLength + secondaryResetLength + planLength != length
+  ) {
+    return false;
+  }
+
+  UsageSnapshot next = {};
+  next.available = (flags & 1) != 0;
+  next.reached = (flags & 2) != 0;
+  next.primary.available = (flags & 4) != 0;
+  next.primary.remainingPercent = payload[2] > 100 ? 100 : payload[2];
+  next.primary.windowDurationMinutes = readUInt32LE(payload + 3);
+  next.secondary.available = (flags & 8) != 0;
+  next.secondary.remainingPercent = payload[8] > 100 ? 100 : payload[8];
+  next.secondary.windowDurationMinutes = readUInt32LE(payload + 9);
+
+  const uint8_t* text = payload + USAGE_HEADER_SIZE;
+  copyBoundedText(next.plan, sizeof(next.plan), text, planLength);
+  text += planLength;
+  copyBoundedText(
+    next.primary.resetAt,
+    sizeof(next.primary.resetAt),
+    text,
+    primaryResetLength
+  );
+  text += primaryResetLength;
+  copyBoundedText(
+    next.secondary.resetAt,
+    sizeof(next.secondary.resetAt),
+    text,
+    secondaryResetLength
+  );
+  usageSnapshot = next;
+  dataGeneration++;
+  return true;
+}
+
 uint8_t taskCount() {
   return activeTaskCount;
 }
@@ -253,6 +437,26 @@ const TaskSnapshot* taskAt(uint8_t index) {
 const PendingInteraction* interactionForTask(uint32_t taskId) {
   const int8_t index = findInteraction(taskId);
   return index >= 0 ? &interactions[index] : nullptr;
+}
+
+uint8_t loopCount() {
+  return activeLoopCount;
+}
+
+const LoopSnapshot* loopAt(uint8_t index) {
+  return index < activeLoopCount ? &loops[index] : nullptr;
+}
+
+uint8_t goalCount() {
+  return activeGoalCount;
+}
+
+const GoalSnapshot* goalAt(uint8_t index) {
+  return index < activeGoalCount ? &goals[index] : nullptr;
+}
+
+const UsageSnapshot& usage() {
+  return usageSnapshot;
 }
 
 uint32_t generation() {

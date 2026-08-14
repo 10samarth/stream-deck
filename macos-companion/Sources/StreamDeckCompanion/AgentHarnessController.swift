@@ -65,14 +65,19 @@ final class AgentHarnessController: ObservableObject {
     @Published private(set) var tasks: [AgentTask] = []
     @Published private(set) var loops: [AgentLoopDefinition] = []
     @Published private(set) var goals: [AgentGoalDefinition] = []
+    @Published private(set) var desktopTasks: [CodexDesktopTask] = []
+    @Published private(set) var rateLimits: CodexRateLimitSnapshot?
     @Published private(set) var errorMessage: String?
     @Published private(set) var persistenceReady = false
     let speechTranscriber: LocalSpeechTranscriber
 
     private var client: CodexAppServerClient!
+    private var desktopMonitor: CodexDesktopStatusMonitor!
     private let defaults: UserDefaults
     private var deckSender: ((DeckMessageType, Data) -> Void)?
     private var deckSnapshotFingerprints: [UUID: String] = [:]
+    private var desktopDeckFingerprints: [String: String] = [:]
+    private var desktopTaskStates: [String: DeckTaskState] = [:]
     private var deckInteractionFingerprints: [UUID: String] = [:]
     private var deckRequestTokens: [String: UInt32] = [:]
     private var nextDeckRequestToken: UInt32 = 1
@@ -107,6 +112,9 @@ final class AgentHarnessController: ObservableObject {
                 self?.handle(event)
             }
         }
+        desktopMonitor = CodexDesktopStatusMonitor { [weak self] snapshot in
+            self?.handleDesktopTasks(snapshot)
+        }
         speechTranscriber.$state
             .removeDuplicates()
             .sink { [weak self] state in
@@ -114,6 +122,7 @@ final class AgentHarnessController: ObservableObject {
             }
             .store(in: &cancellables)
         client.start()
+        desktopMonitor.start()
         loadPersistedState()
     }
 
@@ -212,6 +221,15 @@ final class AgentHarnessController: ObservableObject {
             loops[index].consecutiveFailures = 0
         }
         schedulePersistence(immediate: true)
+    }
+
+    func runLoopNow(_ id: UUID) {
+        guard let index = loops.firstIndex(where: { $0.id == id }) else { return }
+        loops[index].nextRun = Date()
+        schedulePersistence(immediate: true)
+        Task { [weak self] in
+            await self?.runDueLoops()
+        }
     }
 
     func deleteLoop(_ id: UUID) {
@@ -451,6 +469,10 @@ final class AgentHarnessController: ObservableObject {
             deckInteractionFingerprints.removeValue(forKey: task.id)
             sendInteraction(task)
         }
+        desktopDeckFingerprints.removeAll()
+        syncDesktopDeck(force: true)
+        syncUsageSnapshot()
+        syncAutomationSnapshots()
         if let pendingVoiceResult {
             deckSender?(
                 .voiceResult,
@@ -464,14 +486,89 @@ final class AgentHarnessController: ObservableObject {
         resendLatestUnacknowledgedNotification()
     }
 
+    private func syncAutomationSnapshots() {
+        deckSender?(
+            .loopSnapshot,
+            DeckAutomationPayload.loopSnapshot(loops)
+        )
+        deckSender?(
+            .goalSnapshot,
+            DeckAutomationPayload.goalSnapshot(goals)
+        )
+    }
+
+    private func syncUsageSnapshot() {
+        deckSender?(
+            .usageSnapshot,
+            DeckUsagePayload.snapshot(rateLimits)
+        )
+    }
+
+    private func handleDesktopTasks(_ snapshot: [CodexDesktopTask]) {
+        // Tasks created through this companion are already represented by the
+        // authoritative `tasks` collection. Exclude their thread ids here so
+        // they do not appear twice when the local Codex catalog is scanned.
+        let companionThreadIds = Set(tasks.compactMap(\.threadId))
+        let desktopSnapshot = snapshot.filter {
+            !companionThreadIds.contains($0.threadId)
+        }
+        let previousStates = desktopTaskStates
+        desktopTasks = desktopSnapshot
+        desktopTaskStates = Dictionary(
+            uniqueKeysWithValues: desktopSnapshot.map { ($0.threadId, $0.state) }
+        )
+        for task in desktopSnapshot where task.state == .completed {
+            guard previousStates[task.threadId] == .running else { continue }
+            deckSender?(
+                .notification,
+                DeckAgentPayload.notification(
+                    id: Self.deckId(for: task.threadId),
+                    outcome: .completed,
+                    title: task.title,
+                    recap: task.recap ?? task.activity
+                )
+            )
+        }
+        syncDesktopDeck()
+    }
+
+    private func syncDesktopDeck(force: Bool = false) {
+        for task in desktopTasks.reversed() {
+            let fingerprint = [
+                task.state.rawValue.description,
+                task.title,
+                task.activity,
+                task.recap ?? ""
+            ].joined(separator: "\u{1F}")
+            guard force || desktopDeckFingerprints[task.threadId] != fingerprint else {
+                continue
+            }
+            desktopDeckFingerprints[task.threadId] = fingerprint
+            deckSender?(
+                .taskSnapshot,
+                DeckAgentPayload.taskSnapshot(
+                    id: Self.deckId(for: task.threadId),
+                    state: task.state,
+                    elapsedSeconds: task.elapsedSeconds,
+                    title: task.title,
+                    activity: task.activity,
+                    recap: task.recap
+                )
+            )
+        }
+    }
+
     func handleDeckFrame(_ frame: DeckFrame) {
         switch frame.type {
         case .taskCancel:
-            guard let id = DeckAgentPayload.taskId(from: frame.payload),
-                  let task = tasks.first(where: { Self.deckId(for: $0.id) == id }) else {
+            guard let id = DeckAgentPayload.taskId(from: frame.payload) else {
                 return
             }
-            cancel(taskId: task.id)
+            if let task = tasks.first(where: { Self.deckId(for: $0.id) == id }) {
+                cancel(taskId: task.id)
+            } else if desktopTasks.contains(where: { Self.deckId(for: $0.threadId) == id }) {
+                errorMessage = "Desktop Codex task status is read-only on the deck."
+            }
         case .audioBegin:
             guard let sessionId = DeckAudioPayload.sessionId(
                 fromBegin: frame.payload
@@ -484,6 +581,20 @@ final class AgentHarnessController: ObservableObject {
             speechTranscriber.appendPCM16Mono(frame.payload)
         case .audioEnd:
             speechTranscriber.finish()
+        case .loopAction:
+            guard let decoded = DeckAutomationPayload.loopAction(
+                from: frame.payload
+            ), let loop = loops.first(where: {
+                Self.deckId(for: $0.id) == decoded.id
+            }) else { return }
+            switch decoded.action {
+            case 0:
+                setLoopEnabled(loop.id, enabled: !loop.enabled)
+            case 1:
+                runLoopNow(loop.id)
+            default:
+                break
+            }
         case .voiceAction:
             guard let decoded = DeckVoicePayload.action(from: frame.payload),
                   let pending = pendingVoiceResult,
@@ -772,6 +883,14 @@ final class AgentHarnessController: ObservableObject {
                 }
             }
 
+        case .rateLimitsUpdated(let snapshot, let authoritative):
+            if authoritative || rateLimits == nil {
+                rateLimits = snapshot
+            } else {
+                rateLimits = rateLimits?.merged(with: snapshot)
+            }
+            syncUsageSnapshot()
+
         case .turnStarted(let threadId, let turnId):
             updateTask(threadId: threadId) {
                 $0.turnId = turnId
@@ -874,6 +993,9 @@ final class AgentHarnessController: ObservableObject {
         let task = tasks[index]
         let isGoalTask = goalIdByTaskId[task.id] != nil
         sendSnapshot(task)
+        // Keep a desktop-app task at the front of the deck list when a
+        // companion-owned task changes at the same time.
+        syncDesktopDeck(force: true)
         sendInteraction(task)
         mirrorGoalState(for: task)
         if previousState != task.state && task.state.isTerminal {
@@ -969,6 +1091,15 @@ final class AgentHarnessController: ObservableObject {
     private static func deckId(for id: UUID) -> UInt32 {
         var hash: UInt32 = 2_166_136_261
         for byte in id.uuidString.utf8 {
+            hash ^= UInt32(byte)
+            hash &*= 16_777_619
+        }
+        return hash
+    }
+
+    private static func deckId(for threadId: String) -> UInt32 {
+        var hash: UInt32 = 0xC0DE5001
+        for byte in threadId.utf8 {
             hash ^= UInt32(byte)
             hash &*= 16_777_619
         }
@@ -1075,6 +1206,7 @@ final class AgentHarnessController: ObservableObject {
 
     private func schedulePersistence(immediate: Bool = false) {
         guard persistenceReady else { return }
+        syncAutomationSnapshots()
         automationDocument.tasks = tasks.prefix(100).map(Self.persistedTask)
         automationDocument.loops = loops
         automationDocument.goals = goals
@@ -1275,6 +1407,7 @@ final class AgentHarnessController: ObservableObject {
     }
 
     private func persistImmediately() async -> Bool {
+        syncAutomationSnapshots()
         automationDocument.tasks = tasks.prefix(100).map(Self.persistedTask)
         automationDocument.loops = loops
         automationDocument.goals = goals

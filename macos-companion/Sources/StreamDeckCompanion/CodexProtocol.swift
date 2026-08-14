@@ -120,6 +120,37 @@ struct CodexItemUpdate: Sendable {
     let text: String?
 }
 
+struct CodexRateLimitWindow: Equatable, Sendable {
+    let usedPercent: Int
+    let resetsAt: Int64?
+    let windowDurationMinutes: Int64?
+}
+
+struct CodexSpendControlLimit: Equatable, Sendable {
+    let remainingPercent: Int
+    let resetsAt: Int64
+}
+
+struct CodexRateLimitSnapshot: Equatable, Sendable {
+    let primary: CodexRateLimitWindow?
+    let secondary: CodexRateLimitWindow?
+    let individual: CodexSpendControlLimit?
+    let planType: String?
+    let limitName: String?
+    let reached: Bool?
+
+    func merged(with update: CodexRateLimitSnapshot) -> CodexRateLimitSnapshot {
+        CodexRateLimitSnapshot(
+            primary: update.primary ?? primary,
+            secondary: update.secondary ?? secondary,
+            individual: update.individual ?? individual,
+            planType: update.planType ?? planType,
+            limitName: update.limitName ?? limitName,
+            reached: update.reached ?? reached
+        )
+    }
+}
+
 enum CodexApprovalKind: String, Sendable {
     case command
     case fileChange
@@ -166,6 +197,10 @@ struct CodexQuestionRequest: Identifiable, Sendable {
 
 enum CodexAppServerEvent: Sendable {
     case connectionChanged(CodexConnectionState)
+    case rateLimitsUpdated(
+        CodexRateLimitSnapshot,
+        authoritative: Bool
+    )
     case turnStarted(threadId: String, turnId: String)
     case turnCompleted(
         threadId: String,

@@ -260,6 +260,7 @@ final class CodexAppServerClient: @unchecked Sendable {
                 self.ready = true
                 self.stateLock.unlock()
                 self.eventHandler(.connectionChanged(.ready(version)))
+                self.readRateLimits()
             case .failure(let error):
                 self.eventHandler(.connectionChanged(.failed(
                     error.localizedDescription
@@ -268,9 +269,26 @@ final class CodexAppServerClient: @unchecked Sendable {
         }
     }
 
+    private func readRateLimits() {
+        sendRequest(
+            method: "account/rateLimits/read",
+            params: nil
+        ) { [weak self] result in
+            guard let self else { return }
+            guard case .success(let response) = result,
+                  let limits = response.object("rateLimits") else {
+                return
+            }
+            self.eventHandler(.rateLimitsUpdated(
+                Self.rateLimitSnapshot(from: limits),
+                authoritative: true
+            ))
+        }
+    }
+
     private func sendRequest(
         method: String,
-        params: [String: JSONValue],
+        params: [String: JSONValue]?,
         requiresReady: Bool = true,
         completion: @escaping ResponseHandler
     ) {
@@ -290,7 +308,7 @@ final class CodexAppServerClient: @unchecked Sendable {
         let sent = sendObject([
             "id": .integer(requestId),
             "method": .string(method),
-            "params": .object(params)
+            "params": params.map(JSONValue.object) ?? .null
         ])
         if !sent {
             stateLock.lock()
@@ -428,6 +446,13 @@ final class CodexAppServerClient: @unchecked Sendable {
         params: [String: JSONValue]
     ) {
         switch method {
+        case "account/rateLimits/updated":
+            guard let limits = params.object("rateLimits") else { return }
+            eventHandler(.rateLimitsUpdated(
+                Self.rateLimitSnapshot(from: limits),
+                authoritative: false
+            ))
+
         case "turn/started":
             guard let threadId = params.string("threadId"),
                   let turnId = params.object("turn")?.string("id") else { return }
@@ -471,6 +496,52 @@ final class CodexAppServerClient: @unchecked Sendable {
         default:
             break
         }
+    }
+
+    private static func rateLimitSnapshot(
+        from limits: [String: JSONValue]
+    ) -> CodexRateLimitSnapshot {
+        func window(
+            _ value: [String: JSONValue]?
+        ) -> CodexRateLimitWindow? {
+            guard let value,
+                  let usedPercent = value.integer("usedPercent") else {
+                return nil
+            }
+            return CodexRateLimitWindow(
+                usedPercent: Int(usedPercent),
+                resetsAt: value.integer("resetsAt"),
+                windowDurationMinutes: value.integer("windowDurationMins")
+            )
+        }
+
+        var individual: CodexSpendControlLimit?
+        if let value = limits.object("individualLimit"),
+           let remainingPercent = value.integer("remainingPercent"),
+           let resetsAt = value.integer("resetsAt") {
+            individual = CodexSpendControlLimit(
+                remainingPercent: Int(remainingPercent),
+                resetsAt: resetsAt
+            )
+        }
+
+        let reached: Bool?
+        if let spendControlReached = limits.bool("spendControlReached") {
+            reached = spendControlReached
+        } else if limits.string("rateLimitReachedType") != nil {
+            reached = true
+        } else {
+            reached = nil
+        }
+
+        return CodexRateLimitSnapshot(
+            primary: window(limits.object("primary")),
+            secondary: window(limits.object("secondary")),
+            individual: individual,
+            planType: limits.string("planType"),
+            limitName: limits.string("limitName"),
+            reached: reached
+        )
     }
 
     private func handleServerRequest(
