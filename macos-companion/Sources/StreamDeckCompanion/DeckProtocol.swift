@@ -25,6 +25,7 @@ enum DeckMessageType: UInt8, Sendable {
 
     case telemetry = 0x40
     case buttonConfiguration = 0x41
+    case runShellCommand = 0x42
 }
 
 struct DeckFrame: Equatable, Sendable {
@@ -37,6 +38,8 @@ enum DeckProtocolV2 {
     static let magic0: UInt8 = 0xA5
     static let magic1: UInt8 = 0x5A
     static let version: UInt8 = 2
+    static let shellCommandCapability: UInt8 = 0x01
+    static let expandedPagesCapability: UInt8 = 0x02
     static let headerSize = 8
     static let checksumSize = 2
     static let maximumPayloadSize = 1_024

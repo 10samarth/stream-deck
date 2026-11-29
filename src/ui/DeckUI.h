@@ -4,6 +4,9 @@
 
 namespace DeckUI {
 
+void begin();
+bool actionLabelsVisible();
+void setActionLabelsVisible(bool visible);
 void drawInitialScreen();
 void showTouchUnavailable();
 void beginTouch(int16_t touchX, int16_t touchY);

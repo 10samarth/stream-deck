@@ -1,6 +1,7 @@
 #include "DeckUI.h"
 
 #include <Adafruit_ILI9341.h>
+#include <Preferences.h>
 
 #include "../actions/ActionConfig.h"
 #include "../actions/ActionIds.h"
@@ -14,15 +15,23 @@
 #include "FontScale.h"
 #include "NotificationOverlay.h"
 
+#include "../assets/icons/agent_icon.h"
 #include "../assets/icons/chatgpt_icon.h"
 #include "../assets/icons/chrome_icon.h"
+#include "../assets/icons/custom_app_icon.h"
+#include "../assets/icons/custom_url_icon.h"
+#include "../assets/icons/dashboard_icon.h"
 #include "../assets/icons/firefox_icon.h"
 #include "../assets/icons/github_desktop_icon.h"
 #include "../assets/icons/leetcode_icon.h"
 #include "../assets/icons/outlook_icon.h"
+#include "../assets/icons/pomodoro_icon.h"
+#include "../assets/icons/settings_icon.h"
 #include "../assets/icons/slack_icon.h"
+#include "../assets/icons/terminal_icon.h"
 #include "../assets/icons/vscode_icon.h"
 #include "../assets/icons/youtube_icon.h"
+#include "../assets/icons/youtube_music_icon.h"
 
 namespace {
 
@@ -36,8 +45,7 @@ constexpr uint16_t rgb565(uint8_t r, uint8_t g, uint8_t b) {
 
 constexpr uint16_t SCREEN_BG = rgb565(15, 15, 17);
 constexpr uint16_t BORDER_COLOR = rgb565(80, 80, 85);
-
-constexpr uint16_t POMODORO_BG = rgb565(232, 183, 64);
+constexpr char ACTION_LABELS_KEY[] = "actionLabels";
 
 struct DeckButton {
   int16_t x;
@@ -53,10 +61,13 @@ constexpr DeckButton BUTTON_LAYOUT[] = {
   {163, 123, 152, 112}
 };
 
-constexpr uint8_t BUTTON_COUNT = 4;
+constexpr uint8_t BUTTON_COUNT = sizeof(BUTTON_LAYOUT) / sizeof(BUTTON_LAYOUT[0]);
+static_assert(BUTTON_COUNT == ActionConfig::BUTTONS_PER_PAGE,
+              "The deck layout must have one touch region per button");
 constexpr int16_t SWIPE_MIN_DISTANCE = 60;
 
 uint8_t currentPage = 0;
+bool showActionLabels = true;
 bool touchActive = false;
 bool swipeHandled = false;
 bool swipeEnabled = false;
@@ -72,7 +83,8 @@ void drawIconCentered(
   uint16_t iconHeight
 ) {
   const int16_t iconX = button.x + (button.width - iconWidth) / 2;
-  const int16_t iconY = button.y + 9;
+  const int16_t iconY = button.y +
+    (showActionLabels ? 9 : (button.height - iconHeight) / 2);
 
   display.drawRGBBitmap(
     iconX,
@@ -82,92 +94,6 @@ void drawIconCentered(
     iconWidth,
     iconHeight
   );
-}
-
-void drawPomodoroIcon(const DeckButton& button) {
-  const int16_t centerX = button.x + button.width / 2;
-  const int16_t centerY = button.y + 46;
-
-  display.fillCircle(centerX, centerY, 29, ILI9341_BLACK);
-  display.fillCircle(centerX, centerY, 23, POMODORO_BG);
-  display.fillRect(centerX - 8, centerY - 38, 16, 7, ILI9341_BLACK);
-  display.drawFastHLine(centerX - 4, centerY - 18, 8, ILI9341_BLACK);
-  display.drawLine(centerX, centerY, centerX, centerY - 15, ILI9341_BLACK);
-  display.drawLine(centerX, centerY, centerX + 11, centerY + 8, ILI9341_BLACK);
-}
-
-void drawYouTubeMusicIcon(const DeckButton& button) {
-  const int16_t centerX = button.x + button.width / 2;
-  const int16_t centerY = button.y + 43;
-
-  display.fillCircle(centerX, centerY, 30, ILI9341_RED);
-  display.fillCircle(centerX, centerY, 20, ILI9341_WHITE);
-  display.fillTriangle(
-    centerX - 5,
-    centerY - 10,
-    centerX - 5,
-    centerY + 10,
-    centerX + 12,
-    centerY,
-    ILI9341_RED
-  );
-
-}
-
-void drawSettingsIcon(const DeckButton& button) {
-  const int16_t centerX = button.x + button.width / 2;
-  const int16_t centerY = button.y + 45;
-
-  display.drawFastHLine(centerX - 28, centerY - 20, 56, ILI9341_WHITE);
-  display.fillCircle(centerX - 10, centerY - 20, 6, ILI9341_WHITE);
-  display.drawFastHLine(centerX - 28, centerY, 56, ILI9341_WHITE);
-  display.fillCircle(centerX + 13, centerY, 6, ILI9341_WHITE);
-  display.drawFastHLine(centerX - 28, centerY + 20, 56, ILI9341_WHITE);
-  display.fillCircle(centerX - 2, centerY + 20, 6, ILI9341_WHITE);
-}
-
-void drawDashboardIcon(const DeckButton& button) {
-  const int16_t left = button.x + 38;
-  const int16_t bottom = button.y + 72;
-  display.drawRect(left, button.y + 22, 76, 52, ILI9341_WHITE);
-  display.fillRect(left + 10, bottom - 15, 10, 15, ILI9341_WHITE);
-  display.fillRect(left + 30, bottom - 29, 10, 29, ILI9341_WHITE);
-  display.fillRect(left + 50, bottom - 40, 10, 40, ILI9341_WHITE);
-}
-
-void drawAgentIcon(const DeckButton& button) {
-  const int16_t centerX = button.x + button.width / 2;
-  const int16_t centerY = button.y + 44;
-  display.drawRoundRect(centerX - 30, centerY - 24, 60, 48, 10, ILI9341_WHITE);
-  display.fillCircle(centerX - 11, centerY - 3, 4, ILI9341_WHITE);
-  display.fillCircle(centerX + 11, centerY - 3, 4, ILI9341_WHITE);
-  display.drawFastHLine(centerX - 13, centerY + 11, 27, ILI9341_WHITE);
-  display.drawFastVLine(centerX, centerY - 32, 8, ILI9341_WHITE);
-  display.fillCircle(centerX, centerY - 34, 3, ILI9341_WHITE);
-}
-
-void drawCustomAppIcon(const DeckButton& button) {
-  const int16_t left = button.x + 49;
-  const int16_t top = button.y + 20;
-  display.drawRoundRect(left, top, 54, 50, 7, ILI9341_WHITE);
-  display.drawFastHLine(left + 1, top + 13, 52, ILI9341_WHITE);
-  display.fillCircle(left + 9, top + 7, 2, ILI9341_WHITE);
-  display.fillCircle(left + 17, top + 7, 2, ILI9341_WHITE);
-  display.setTextColor(ILI9341_WHITE);
-  FontScale::setTextSize(display, 2);
-  display.setTextWrap(false);
-  display.setCursor(left + 21, top + 23);
-  display.print("A");
-}
-
-void drawCustomURLIcon(const DeckButton& button) {
-  const int16_t centerX = button.x + button.width / 2;
-  const int16_t centerY = button.y + 45;
-  display.drawCircle(centerX, centerY, 27, ILI9341_WHITE);
-  display.drawFastVLine(centerX, centerY - 26, 53, ILI9341_WHITE);
-  display.drawFastHLine(centerX - 26, centerY, 53, ILI9341_WHITE);
-  display.drawFastHLine(centerX - 22, centerY - 13, 45, ILI9341_WHITE);
-  display.drawFastHLine(centerX - 22, centerY + 13, 45, ILI9341_WHITE);
 }
 
 uint16_t contrastingTextColor(uint16_t color) {
@@ -260,10 +186,12 @@ void drawButton(uint8_t index) {
                        youtube_icon_WIDTH, youtube_icon_HEIGHT);
       break;
     case ACTION_POMODORO:
-      drawPomodoroIcon(button);
+      drawIconCentered(button, pomodoro_icon, pomodoro_icon_MASK,
+                       pomodoro_icon_WIDTH, pomodoro_icon_HEIGHT);
       break;
     case ACTION_YOUTUBE_MUSIC:
-      drawYouTubeMusicIcon(button);
+      drawIconCentered(button, youtube_music_icon, youtube_music_icon_MASK,
+                       youtube_music_icon_WIDTH, youtube_music_icon_HEIGHT);
       break;
     case ACTION_SLACK:
       drawIconCentered(button, slack_icon, slack_icon_MASK,
@@ -278,24 +206,35 @@ void drawButton(uint8_t index) {
                        chrome_icon_WIDTH, chrome_icon_HEIGHT);
       break;
     case ACTION_SETTINGS:
-      drawSettingsIcon(button);
+      drawIconCentered(button, settings_icon, settings_icon_MASK,
+                       settings_icon_WIDTH, settings_icon_HEIGHT);
       break;
     case ACTION_DASHBOARD:
-      drawDashboardIcon(button);
+      drawIconCentered(button, dashboard_icon, dashboard_icon_MASK,
+                       dashboard_icon_WIDTH, dashboard_icon_HEIGHT);
       break;
     case ACTION_CUSTOM_APP:
-      drawCustomAppIcon(button);
+      drawIconCentered(button, custom_app_icon, custom_app_icon_MASK,
+                       custom_app_icon_WIDTH, custom_app_icon_HEIGHT);
       break;
     case ACTION_CUSTOM_URL:
-      drawCustomURLIcon(button);
+      drawIconCentered(button, custom_url_icon, custom_url_icon_MASK,
+                       custom_url_icon_WIDTH, custom_url_icon_HEIGHT);
       break;
     case ACTION_AGENT:
-      drawAgentIcon(button);
+      drawIconCentered(button, agent_icon, agent_icon_MASK,
+                       agent_icon_WIDTH, agent_icon_HEIGHT);
+      break;
+    case ACTION_TERMINAL:
+      drawIconCentered(button, terminal_icon, terminal_icon_MASK,
+                       terminal_icon_WIDTH, terminal_icon_HEIGHT);
       break;
     case ACTION_NONE:
       break;
   }
-  drawActionLabel(button, action);
+  if (showActionLabels) {
+    drawActionLabel(button, action);
+  }
 }
 
 void drawPage() {
@@ -307,7 +246,7 @@ void drawPage() {
 
 void nextPage() {
   currentPage++;
-  if (currentPage >= ActionConfig::PAGE_COUNT) {
+  if (currentPage >= ActionConfig::pageCount()) {
     currentPage = 0;
   }
   drawPage();
@@ -315,7 +254,7 @@ void nextPage() {
 
 void previousPage() {
   if (currentPage == 0) {
-    currentPage = ActionConfig::PAGE_COUNT - 1;
+    currentPage = ActionConfig::pageCount() - 1;
   } else {
     currentPage--;
   }
@@ -395,6 +334,29 @@ void handleTap(int16_t touchX, int16_t touchY) {
 }  // namespace
 
 namespace DeckUI {
+
+void begin() {
+  Preferences preferences;
+  if (preferences.begin("ui", true)) {
+    showActionLabels = preferences.getBool(ACTION_LABELS_KEY, true);
+  }
+}
+
+bool actionLabelsVisible() {
+  return showActionLabels;
+}
+
+void setActionLabelsVisible(bool visible) {
+  if (showActionLabels == visible) {
+    return;
+  }
+
+  showActionLabels = visible;
+  Preferences preferences;
+  if (preferences.begin("ui", false)) {
+    preferences.putBool(ACTION_LABELS_KEY, visible);
+  }
+}
 
 void drawInitialScreen() {
   display.fillScreen(SCREEN_BG);
@@ -544,6 +506,10 @@ void redrawCurrentSurface() {
 }
 
 void configurationChanged() {
+  if (currentPage >= ActionConfig::pageCount()) {
+    currentPage = 0;
+    swipeHandled = touchActive;
+  }
   if (
     !DashboardApp::isOpen() &&
     !SettingsApp::isOpen() &&

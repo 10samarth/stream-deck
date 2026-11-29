@@ -9,6 +9,7 @@ enum DeckActionKind: Int, CaseIterable, Codable, Identifiable, Sendable {
     case settings = 4
     case dashboard = 5
     case agent = 6
+    case shellCommand = 7
 
     var id: Self { self }
 
@@ -21,6 +22,7 @@ enum DeckActionKind: Int, CaseIterable, Codable, Identifiable, Sendable {
         case .settings: return "Deck settings"
         case .dashboard: return "Dashboard"
         case .agent: return "Agent tasks"
+        case .shellCommand: return "Run shell command"
         }
     }
 
@@ -47,6 +49,7 @@ enum DeckIcon: Int, CaseIterable, Codable, Identifiable, Sendable {
     case customApplication = 16
     case customWebsite = 17
     case agent = 18
+    case terminal = 19
 
     var id: Self { self }
 
@@ -69,6 +72,7 @@ enum DeckIcon: Int, CaseIterable, Codable, Identifiable, Sendable {
         case .customApplication: return "Generic application"
         case .customWebsite: return "Generic website"
         case .agent: return "Agent"
+        case .terminal: return "Terminal"
         }
     }
 
@@ -90,6 +94,7 @@ enum DeckIcon: Int, CaseIterable, Codable, Identifiable, Sendable {
         case .customApplication: return "macwindow"
         case .customWebsite: return "network"
         case .agent: return "sparkles.rectangle.stack.fill"
+        case .terminal: return "terminal"
         }
     }
 }
@@ -168,16 +173,39 @@ enum DeckColorChoice: String, CaseIterable, Codable, Identifiable, Sendable {
 }
 
 struct DeckButtonConfiguration: Codable, Equatable, Identifiable, Sendable {
+    static let buttonsPerPage = 4
+    static let defaultPageCount = 4
+    static let maximumPageCount = 16
+
     let slot: Int
     var kind: DeckActionKind
     var icon: DeckIcon
     var color: DeckColorChoice
     var label: String
     var target: String
+    var shellCommand: DeckShellCommand? = nil
 
     var id: Int { slot }
-    var page: Int { slot / 4 }
-    var position: Int { slot % 4 }
+    var page: Int { slot / Self.buttonsPerPage }
+    var position: Int { slot % Self.buttonsPerPage }
+
+    static func empty(at slot: Int) -> Self {
+        .init(slot: slot, kind: .empty, icon: .none, color: .charcoal, label: "", target: "")
+    }
+
+    static func protocolLines(for buttons: [Self]) throws -> [String] {
+        let pageCount = buttons.count / buttonsPerPage
+        guard (defaultPageCount...maximumPageCount).contains(pageCount),
+              buttons.count.isMultiple(of: buttonsPerPage),
+              buttons.enumerated().allSatisfy({ $0.offset == $0.element.slot }) else {
+            throw DeckButtonConfigurationError.invalid(
+                "The deck layout must have \(defaultPageCount) to \(maximumPageCount) complete pages with buttons in order."
+            )
+        }
+
+        let begin = pageCount == defaultPageCount ? "CONFIG BEGIN 1" : "CONFIG BEGIN 2 \(pageCount)"
+        return [begin] + (try buttons.map { try $0.protocolLine() }) + ["CONFIG COMMIT"]
+    }
 
     func protocolLine() throws -> String {
         let cleanLabel = label.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -223,9 +251,22 @@ struct DeckButtonConfiguration: Codable, Equatable, Identifiable, Sendable {
             }
         }
 
+        let wireTarget: String
+        if kind == .shellCommand {
+            guard let shellCommand,
+                  !shellCommand.script.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  !shellCommand.script.utf8.contains(0) else {
+                throw DeckButtonConfigurationError.invalid(
+                    "Button \(slot + 1) needs a shell command without null characters."
+                )
+            }
+            wireTarget = shellCommand.id.uuidString
+        } else {
+            wireTarget = kind.requiresTarget ? cleanTarget : ""
+        }
+
         return "BUTTON \(slot) \(kind.rawValue) \(icon.rawValue) " +
-            "\(color.rgb565) \(kind == .empty ? "" : cleanLabel)|" +
-            (kind.requiresTarget ? cleanTarget : "")
+            "\(color.rgb565) \(kind == .empty ? "" : cleanLabel)|\(wireTarget)"
     }
 
     private static func validateText(
@@ -265,7 +306,7 @@ struct DeckButtonConfiguration: Codable, Equatable, Identifiable, Sendable {
         .init(slot: 12, kind: .settings, icon: .settings, color: .steel, label: "Settings", target: ""),
         .init(slot: 13, kind: .dashboard, icon: .dashboard, color: .green, label: "Dashboard", target: ""),
         .init(slot: 14, kind: .agent, icon: .agent, color: .blue, label: "Agent", target: ""),
-        .init(slot: 15, kind: .empty, icon: .none, color: .charcoal, label: "", target: "")
+        .empty(at: 15)
     ]
 }
 

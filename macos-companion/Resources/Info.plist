@@ -32,6 +32,8 @@
     <string>NSApplication</string>
     <key>NSSpeechRecognitionUsageDescription</key>
     <string>Transcribe English tasks from your Stream Deck locally on this Mac.</string>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Run saved Stream Deck commands that control other applications.</string>
     <key>NSSupportsAutomaticTermination</key>
     <false/>
     <key>NSSupportsSuddenTermination</key>

@@ -4,8 +4,8 @@ A touchscreen macro deck for the LCDWiki ES3C28P. It uses the board's
 ESP32-S3, ILI9341V display, and FT6336G capacitive touch controller to launch
 macOS applications and websites through USB HID keyboard input.
 
-The interface provides four pages of touch targets, flicker-free
-page navigation, one action per physical tap, an on-device Pomodoro timer, and
+The interface starts with four pages of touch targets and supports up to 16.
+It provides flicker-free page navigation, one action per physical tap, an on-device Pomodoro timer, and
 persistent screen-brightness and idle-power settings. A macOS companion can
 also supply live clock, CPU, RAM, volume, Mac battery, and weather data to an on-device
 dashboard over the same USB cable.
@@ -26,8 +26,8 @@ board pin assignments are centralized in `src/config/DeckConfig.h`.
 - Launch Firefox, ChatGPT, Visual Studio Code, GitHub Desktop, Slack, Outlook,
   and Chrome through Spotlight
 - Open LeetCode, YouTube, and YouTube Music in Firefox
-- Configure all 16 deck slots from the native macOS companion, including custom
-  app names, website URLs, labels, icons, and colors
+- Add pages and configure four buttons per page from the native macOS companion,
+  including custom app names, website URLs, shell scripts, labels, icons, and colors
 - Run a 25/5/15-minute Pomodoro timer directly on the deck
 - Adjust backlight brightness and automatic dim/screen-off behavior on-device
 - Enable an always-on display mode when automatic dimming is not wanted
@@ -109,16 +109,18 @@ macos-companion/.build/Stream Deck Companion.app
 ```
 
 Double-click it, optionally move it into `Applications`, and configure weather
-and deck buttons from its window. The **Deck Buttons** screen presents the same
-four pages and four positions used by the touchscreen. Select a position, apply
-a preset or choose an action, then edit its label, application name or URL,
-icon, and color. Click **Save & Send to Deck** to apply the complete layout.
+and deck buttons from its window. In **Deck Buttons**, click **Add Page** to
+append four empty buttons. Select a page and button, apply a preset or choose an
+action, then edit its label, icon, color, and any application name, URL, or shell
+script. Click **Save & Send to Deck** to apply the complete layout. Additional
+pages require the updated firmware.
 
 The firmware stores the received profile in non-volatile storage, so configured
-buttons continue to work when the companion is closed. The companion also
-resends its saved profile whenever the deck reconnects. Custom applications are
-opened by their macOS display name through Spotlight; custom websites open in
-Firefox, matching the existing URL actions.
+application, website, and on-device buttons continue to work when the companion
+is closed. Shell command buttons require updated firmware, a USB connection, and
+the running companion, which executes the saved script on macOS. The companion
+resends its saved profile whenever the deck reconnects. Custom applications open
+through Spotlight, and custom websites open in Firefox.
 
 Weather coordinates are not inferred, stored by the firmware, or committed to
 this repository. The companion automatically reconnects to the first
@@ -133,13 +135,16 @@ The Pomodoro screen has four controls:
 - `SKIP` advances to the next phase
 
 The Settings button is on the fourth deck page. Its main screen adjusts normal
-brightness in 5% steps. Tap `ADV` to change dim brightness, the idle time before
-dimming, or the idle time before the backlight turns off. `DEFAULTS` restores:
+brightness in 5% steps. Under `ROTATION`, `NORMAL` uses the default landscape
+orientation and `FLIPPED` rotates the display and touch controls by 180 degrees.
+Tap `ADV` to change dim brightness, the idle time before dimming, or the idle
+time before the backlight turns off. `DEFAULTS` restores:
 
 - Normal brightness: 65%
 - Dim brightness: 20%
 - Dim after: 5 minutes
 - Backlight off after: 25 minutes
+- Rotation: Normal
 
 Settings are saved in ESP32 non-volatile storage. The first touch while dimmed
 or off restores normal brightness and is consumed as a wake gesture; release it

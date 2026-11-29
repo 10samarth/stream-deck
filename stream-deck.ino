@@ -5,6 +5,7 @@
 #include "src/actions/ActionConfig.h"
 #include "src/config/DeckConfig.h"
 #include "src/core/Hardware.h"
+#include "src/drivers/DisplayOrientation.h"
 #include "src/drivers/DisplayPower.h"
 #include "src/drivers/StatusLight.h"
 #include "src/drivers/TouchController.h"
@@ -31,6 +32,7 @@ void setup() {
 
   DisplayPower::begin();
   FontScale::begin();
+  DeckUI::begin();
   StatusLight::begin();
   ActionConfig::begin();
 
@@ -43,7 +45,7 @@ void setup() {
 
   display.begin(40000000);
   display.invertDisplay(true);
-  display.setRotation(3);
+  DisplayOrientation::begin();
   NotificationOverlay::begin();
 
   TouchController::begin();

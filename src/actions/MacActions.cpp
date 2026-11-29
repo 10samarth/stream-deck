@@ -4,6 +4,7 @@
 #include <USBHIDKeyboard.h>
 
 #include "../core/Hardware.h"
+#include "../services/HostLink.h"
 
 namespace {
 
@@ -96,6 +97,7 @@ void run(ActionId action) {
     case ACTION_CUSTOM_APP:
     case ACTION_CUSTOM_URL:
     case ACTION_AGENT:
+    case ACTION_TERMINAL:
       // This action is handled on-device by DeckUI.
       break;
   }
@@ -109,6 +111,10 @@ void run(const DeckAction& action) {
 
     case ACTION_KIND_OPEN_URL:
       openURLInFirefox(action.target);
+      break;
+
+    case ACTION_KIND_SHELL_COMMAND:
+      HostLink::sendShellCommand(action.target);
       break;
 
     case ACTION_KIND_NONE:

@@ -44,5 +44,7 @@ constexpr int RGB_STATUS_LED = 42;
 // Display geometry
 constexpr int SCREEN_WIDTH = 320;
 constexpr int SCREEN_HEIGHT = 240;
+constexpr uint8_t DEFAULT_DISPLAY_ROTATION = 3;
+constexpr uint8_t FLIPPED_DISPLAY_ROTATION = 1;
 
 }  // namespace DeckConfig

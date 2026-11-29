@@ -26,7 +26,7 @@ struct LiveDeckSmoke {
         guard observed.hello.wait(timeout: .now() + 10) == .success else {
             throw SmokeFailure("Timed out waiting for firmware HELLO response.")
         }
-        guard observed.lastHelloPayload == Data([DeckProtocolV2.version]) else {
+        guard observed.lastHelloPayload?.first == DeckProtocolV2.version else {
             throw SmokeFailure("Firmware HELLO payload did not negotiate protocol v2.")
         }
 

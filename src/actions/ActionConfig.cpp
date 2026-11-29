@@ -9,8 +9,8 @@ constexpr uint32_t PROFILE_MAGIC = 0x53444346UL;  // "SDCF"
 constexpr uint16_t PROFILE_VERSION = 1;
 constexpr char PREFERENCES_NAMESPACE[] = "deckButtons";
 constexpr char PROFILE_KEY[] = "profile";
-constexpr uint16_t ALL_SLOTS_MASK =
-  static_cast<uint16_t>((1UL << ActionConfig::SLOT_COUNT) - 1UL);
+constexpr uint8_t DEFAULT_SLOT_COUNT =
+  ActionConfig::DEFAULT_PAGE_COUNT * ActionConfig::BUTTONS_PER_PAGE;
 
 constexpr uint16_t rgb565(uint8_t r, uint8_t g, uint8_t b) {
   return static_cast<uint16_t>(
@@ -24,16 +24,29 @@ struct StoredProfile {
   uint32_t magic;
   uint16_t version;
   uint16_t actionCount;
-  DeckAction actions[ActionConfig::SLOT_COUNT];
+  DeckAction actions[ActionConfig::MAX_SLOT_COUNT];
   uint32_t checksum;
 };
+
+// On flash, the checksum immediately follows the configured buttons. The
+// original four-page profile already uses this layout.
+constexpr size_t checksumOffset(uint16_t actionCount) {
+  return offsetof(StoredProfile, actions) + actionCount * sizeof(DeckAction);
+}
+
+constexpr size_t storedSize(uint16_t actionCount) {
+  return checksumOffset(actionCount) + sizeof(uint32_t);
+}
+
+static_assert(storedSize(ActionConfig::MAX_SLOT_COUNT) == sizeof(StoredProfile),
+              "Profile storage must have room for the trailing checksum");
 
 Preferences preferences;
 bool preferencesReady = false;
 StoredProfile activeProfile;
 StoredProfile pendingProfile;
 bool updateActive = false;
-uint16_t stagedSlots = 0;
+bool stagedSlots[ActionConfig::MAX_SLOT_COUNT];
 
 void copyText(char* destination, size_t destinationSize, const char* source) {
   if (destinationSize == 0) {
@@ -63,7 +76,7 @@ void populateDefaults(StoredProfile& profile) {
   memset(&profile, 0, sizeof(profile));
   profile.magic = PROFILE_MAGIC;
   profile.version = PROFILE_VERSION;
-  profile.actionCount = ActionConfig::SLOT_COUNT;
+  profile.actionCount = DEFAULT_SLOT_COUNT;
 
   setAction(profile.actions[0], ACTION_KIND_OPEN_APP, ACTION_FIREFOX,
             rgb565(43, 11, 63), "Firefox", "Firefox");
@@ -103,7 +116,7 @@ void populateDefaults(StoredProfile& profile) {
 
 uint32_t checksumFor(const StoredProfile& profile) {
   const uint8_t* bytes = reinterpret_cast<const uint8_t*>(&profile);
-  const size_t length = offsetof(StoredProfile, checksum);
+  const size_t length = checksumOffset(profile.actionCount);
   uint32_t checksum = 2166136261UL;
   for (size_t i = 0; i < length; i++) {
     checksum ^= bytes[i];
@@ -131,6 +144,7 @@ bool isSupportedIcon(ActionId icon) {
     case ACTION_CUSTOM_APP:
     case ACTION_CUSTOM_URL:
     case ACTION_AGENT:
+    case ACTION_TERMINAL:
       return true;
   }
   return false;
@@ -153,7 +167,7 @@ bool isPrintableText(const char* text, size_t maximumLength) {
 bool isValidAction(const DeckAction& action) {
   if (
     action.kind < ACTION_KIND_NONE ||
-    action.kind > ACTION_KIND_AGENT ||
+    action.kind > ACTION_KIND_SHELL_COMMAND ||
     !isSupportedIcon(action.icon) ||
     !isPrintableText(action.label, ACTION_LABEL_SIZE - 1) ||
     !isPrintableText(action.target, ACTION_TARGET_SIZE - 1)
@@ -169,7 +183,8 @@ bool isValidAction(const DeckAction& action) {
   }
   if (
     (action.kind == ACTION_KIND_OPEN_APP ||
-     action.kind == ACTION_KIND_OPEN_URL) &&
+     action.kind == ACTION_KIND_OPEN_URL ||
+     action.kind == ACTION_KIND_SHELL_COMMAND) &&
     action.target[0] == '\0'
   ) {
     return false;
@@ -177,16 +192,25 @@ bool isValidAction(const DeckAction& action) {
   return true;
 }
 
-bool isValidProfile(const StoredProfile& profile) {
+bool isValidProfile(const StoredProfile& profile, size_t length) {
   if (
     profile.magic != PROFILE_MAGIC ||
     profile.version != PROFILE_VERSION ||
-    profile.actionCount != ActionConfig::SLOT_COUNT ||
-    profile.checksum != checksumFor(profile)
+    profile.actionCount < DEFAULT_SLOT_COUNT ||
+    profile.actionCount > ActionConfig::MAX_SLOT_COUNT ||
+    profile.actionCount % ActionConfig::BUTTONS_PER_PAGE != 0 ||
+    length != storedSize(profile.actionCount)
   ) {
     return false;
   }
-  for (uint8_t i = 0; i < ActionConfig::SLOT_COUNT; i++) {
+
+  uint32_t checksum;
+  const auto* bytes = reinterpret_cast<const uint8_t*>(&profile);
+  memcpy(&checksum, bytes + checksumOffset(profile.actionCount), sizeof(checksum));
+  if (checksum != checksumFor(profile)) {
+    return false;
+  }
+  for (uint8_t i = 0; i < profile.actionCount; i++) {
     if (!isValidAction(profile.actions[i])) {
       return false;
     }
@@ -194,12 +218,15 @@ bool isValidProfile(const StoredProfile& profile) {
   return true;
 }
 
-void saveProfile() {
+bool saveProfile(StoredProfile& profile) {
   if (!preferencesReady) {
-    return;
+    return false;
   }
-  activeProfile.checksum = checksumFor(activeProfile);
-  preferences.putBytes(PROFILE_KEY, &activeProfile, sizeof(activeProfile));
+  const uint32_t checksum = checksumFor(profile);
+  auto* bytes = reinterpret_cast<uint8_t*>(&profile);
+  memcpy(bytes + checksumOffset(profile.actionCount), &checksum, sizeof(checksum));
+  const size_t length = storedSize(profile.actionCount);
+  return preferences.putBytes(PROFILE_KEY, bytes, length) == length;
 }
 
 }  // namespace
@@ -208,21 +235,24 @@ namespace ActionConfig {
 
 void begin() {
   populateDefaults(activeProfile);
-  activeProfile.checksum = checksumFor(activeProfile);
 
   preferencesReady = preferences.begin(PREFERENCES_NAMESPACE, false);
-  if (!preferencesReady ||
-      preferences.getBytesLength(PROFILE_KEY) != sizeof(StoredProfile)) {
+  if (!preferencesReady) {
     return;
   }
 
-  StoredProfile stored;
+  const size_t length = preferences.getBytesLength(PROFILE_KEY);
   if (
-    preferences.getBytes(PROFILE_KEY, &stored, sizeof(stored)) == sizeof(stored) &&
-    isValidProfile(stored)
+    length >= storedSize(DEFAULT_SLOT_COUNT) && length <= sizeof(pendingProfile) &&
+    preferences.getBytes(PROFILE_KEY, &pendingProfile, length) == length &&
+    isValidProfile(pendingProfile, length)
   ) {
-    activeProfile = stored;
+    activeProfile = pendingProfile;
   }
+}
+
+uint8_t pageCount() {
+  return activeProfile.actionCount / BUTTONS_PER_PAGE;
 }
 
 const DeckAction& actionAt(uint8_t page, uint8_t button) {
@@ -233,20 +263,24 @@ const DeckAction& actionAt(uint8_t page, uint8_t button) {
     "",
     ""
   };
-  if (page >= PAGE_COUNT || button >= BUTTONS_PER_PAGE) {
+  if (page >= pageCount() || button >= BUTTONS_PER_PAGE) {
     return emptyAction;
   }
   return activeProfile.actions[page * BUTTONS_PER_PAGE + button];
 }
 
-void beginUpdate() {
-  pendingProfile = activeProfile;
+bool beginUpdate(uint8_t pageCount) {
+  cancelUpdate();
+  if (pageCount < DEFAULT_PAGE_COUNT || pageCount > MAX_PAGE_COUNT) {
+    return false;
+  }
+  memset(&pendingProfile, 0, sizeof(pendingProfile));
   pendingProfile.magic = PROFILE_MAGIC;
   pendingProfile.version = PROFILE_VERSION;
-  pendingProfile.actionCount = SLOT_COUNT;
-  pendingProfile.checksum = 0;
+  pendingProfile.actionCount = pageCount * BUTTONS_PER_PAGE;
+  memset(stagedSlots, 0, sizeof(stagedSlots));
   updateActive = true;
-  stagedSlots = 0;
+  return true;
 }
 
 bool stageAction(
@@ -257,7 +291,10 @@ bool stageAction(
   const char* label,
   const char* target
 ) {
-  if (!updateActive || slot >= SLOT_COUNT || label == nullptr || target == nullptr) {
+  if (!updateActive || slot >= pendingProfile.actionCount ||
+      label == nullptr || target == nullptr ||
+      !isPrintableText(label, ACTION_LABEL_SIZE - 1) ||
+      !isPrintableText(target, ACTION_TARGET_SIZE - 1)) {
     return false;
   }
 
@@ -267,36 +304,35 @@ bool stageAction(
     return false;
   }
   pendingProfile.actions[slot] = candidate;
-  stagedSlots |= static_cast<uint16_t>(1U << slot);
+  stagedSlots[slot] = true;
   return true;
 }
 
 bool commitUpdate() {
-  if (!updateActive || stagedSlots != ALL_SLOTS_MASK) {
-    cancelUpdate();
+  if (!updateActive) {
     return false;
   }
-  pendingProfile.checksum = checksumFor(pendingProfile);
-  if (!isValidProfile(pendingProfile)) {
-    cancelUpdate();
-    return false;
+  cancelUpdate();
+  for (uint8_t slot = 0; slot < pendingProfile.actionCount; slot++) {
+    if (!stagedSlots[slot]) {
+      return false;
+    }
   }
 
+  if (!saveProfile(pendingProfile)) {
+    return false;
+  }
   activeProfile = pendingProfile;
-  updateActive = false;
-  stagedSlots = 0;
-  saveProfile();
   return true;
 }
 
 void cancelUpdate() {
   updateActive = false;
-  stagedSlots = 0;
 }
 
 void restoreDefaults() {
   populateDefaults(activeProfile);
-  saveProfile();
+  saveProfile(activeProfile);
 }
 
 }  // namespace ActionConfig

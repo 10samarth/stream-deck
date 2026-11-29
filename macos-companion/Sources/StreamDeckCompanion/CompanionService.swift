@@ -23,6 +23,7 @@ final class CompanionService: @unchecked Sendable {
     private let eventHandler: EventHandler
     private let link: SerialDeckLink
     private let lock = NSLock()
+    private let deckConfigurationQueue = DispatchQueue(label: "DeckConfiguration")
     private var tasks: [Task<Void, Never>] = []
     private var localStatusReceiver: LocalStatusReceiver?
     private var inFlightSince: Date?
@@ -89,10 +90,16 @@ final class CompanionService: @unchecked Sendable {
         eventHandler(.connectionChanged(.stopped))
     }
 
-    func sendDeckConfiguration(_ buttonLines: [String]) {
-        Task.detached { [self] in
-            let lines = ["CONFIG BEGIN 1"] + buttonLines + ["CONFIG COMMIT"]
-            if link.send(lines: lines) {
+    func sendDeckConfiguration(_ lines: [String]) {
+        deckConfigurationQueue.async { [self] in
+            lock.lock()
+            guard !tasks.isEmpty else {
+                lock.unlock()
+                return
+            }
+            let sent = link.send(lines: lines)
+            lock.unlock()
+            if sent {
                 eventHandler(.deckConfigurationSent(Date()))
             } else {
                 eventHandler(.deckConfigurationFailed)

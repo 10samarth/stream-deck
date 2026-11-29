@@ -7,6 +7,7 @@ enum DeckConfigurationSyncState: Equatable {
     case waiting
     case syncing
     case synced(Date)
+    case firmwareUpdateRequired
 }
 
 @MainActor
@@ -47,6 +48,8 @@ final class CompanionController: ObservableObject {
     private var service: CompanionService?
     private var serviceID = UUID()
     private var protocolV2Ready = false
+    private var deckCapabilities: UInt8?
+    private var savedDeckButtons: [DeckButtonConfiguration]
     var deckFrameHandler: ((DeckFrame) -> Void)?
     var deckReadyHandler: (() -> Void)?
 
@@ -76,7 +79,9 @@ final class CompanionController: ObservableObject {
             localStatusPairingKey = generatedKey
             defaults.set(generatedKey, forKey: Key.localStatusPairingKey)
         }
-        deckButtons = Self.loadDeckButtons(from: defaults)
+        let savedButtons = Self.loadDeckButtons(from: defaults)
+        savedDeckButtons = savedButtons
+        deckButtons = savedButtons
         launchAtLoginEnabled = SMAppService.mainApp.status == .enabled
 
         restart()
@@ -129,15 +134,24 @@ final class CompanionController: ObservableObject {
 
     func saveAndSyncDeckButtons() {
         do {
-            let lines = try deckConfigurationLines()
+            let lines = try DeckButtonConfiguration.protocolLines(for: deckButtons)
             let data = try JSONEncoder().encode(deckButtons)
             defaults.set(data, forKey: Key.deckButtons)
+            savedDeckButtons = deckButtons
             errorMessage = nil
-            deckConfigurationSyncState = .syncing
-            service?.sendDeckConfiguration(lines)
+            syncDeckButtons(lines)
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    var deckPageCount: Int { deckButtons.count / DeckButtonConfiguration.buttonsPerPage }
+
+    func addDeckPage() {
+        guard deckPageCount < DeckButtonConfiguration.maximumPageCount else { return }
+        let firstSlot = deckButtons.count
+        let endSlot = firstSlot + DeckButtonConfiguration.buttonsPerPage
+        deckButtons.append(contentsOf: (firstSlot..<endSlot).map(DeckButtonConfiguration.empty(at:)))
     }
 
     func restoreDefaultDeckButtons() {
@@ -178,12 +192,14 @@ final class CompanionController: ObservableObject {
         serviceID = newServiceID
         service?.stop()
         connectionState = .searching
+        protocolV2Ready = false
+        deckCapabilities = nil
         lastTelemetryDate = nil
         deckConfigurationSyncState = .waiting
 
         let newService = CompanionService(configuration: configuration) {
             [weak self] event in
-            Task { @MainActor [weak self] in
+            DispatchQueue.main.async { [weak self] in
                 self?.handle(event, serviceID: newServiceID)
             }
         }
@@ -198,12 +214,10 @@ final class CompanionController: ObservableObject {
             connectionState = state
             switch state {
             case .connected:
-                protocolV2Ready = false
-                if deckConfigurationSyncState != .syncing {
-                    syncDeckButtons()
-                }
+                syncSavedDeckButtons()
             case .searching, .stopped:
                 protocolV2Ready = false
+                deckCapabilities = nil
                 deckConfigurationSyncState = .waiting
             }
         case .telemetrySent(let date):
@@ -218,34 +232,74 @@ final class CompanionController: ObservableObject {
             deckConfigurationSyncState = .waiting
         case .deckFrameReceived(let frame):
             if frame.type == .hello,
+               case .connected = connectionState,
                frame.payload.first == DeckProtocolV2.version {
                 protocolV2Ready = true
+                deckCapabilities = frame.payload.dropFirst().first ?? 0
+                if deckConfigurationSyncState == .waiting {
+                    syncSavedDeckButtons()
+                }
                 deckReadyHandler?()
+            } else if frame.type == .runShellCommand {
+                runShellCommand(from: frame.payload)
             } else {
                 deckFrameHandler?(frame)
             }
         }
     }
 
-    private func syncDeckButtons() {
+    private func syncSavedDeckButtons() {
         do {
-            let lines = try deckConfigurationLines()
-            deckConfigurationSyncState = .syncing
-            service?.sendDeckConfiguration(lines)
+            syncDeckButtons(try DeckButtonConfiguration.protocolLines(for: savedDeckButtons))
         } catch {
             deckConfigurationSyncState = .waiting
             errorMessage = error.localizedDescription
         }
     }
 
-    private func deckConfigurationLines() throws -> [String] {
-        guard deckButtons.count == 16,
-              deckButtons.enumerated().allSatisfy({ $0.offset == $0.element.slot }) else {
-            throw DeckButtonConfigurationError.invalid(
-                "The deck profile must contain all 16 buttons in order."
-            )
+    private func syncDeckButtons(_ lines: [String]) {
+        guard case .connected = connectionState, let service else {
+            deckConfigurationSyncState = .waiting
+            return
         }
-        return try deckButtons.map { try $0.protocolLine() }
+        var requiredCapabilities: UInt8 = 0
+        if savedDeckButtons.count > DeckButtonConfiguration.defaults.count {
+            requiredCapabilities |= DeckProtocolV2.expandedPagesCapability
+        }
+        if savedDeckButtons.contains(where: { $0.kind == .shellCommand }) {
+            requiredCapabilities |= DeckProtocolV2.shellCommandCapability
+        }
+        if requiredCapabilities != 0 {
+            guard let deckCapabilities else {
+                deckConfigurationSyncState = .waiting
+                return
+            }
+            guard deckCapabilities & requiredCapabilities == requiredCapabilities else {
+                deckConfigurationSyncState = .firmwareUpdateRequired
+                return
+            }
+        }
+        deckConfigurationSyncState = .syncing
+        service.sendDeckConfiguration(lines)
+    }
+
+    private func runShellCommand(from payload: Data) {
+        guard case .connected = connectionState, let deckCapabilities,
+              deckCapabilities & DeckProtocolV2.shellCommandCapability != 0,
+              let identifier = String(data: payload, encoding: .ascii),
+              let commandID = UUID(uuidString: identifier),
+              let button = savedDeckButtons.first(where: {
+                  $0.kind == .shellCommand && $0.shellCommand?.id == commandID
+              }),
+              let command = button.shellCommand else { return }
+
+        Task {
+            do {
+                try await command.run()
+            } catch {
+                errorMessage = "\(button.label): \(error.localizedDescription)"
+            }
+        }
     }
 
     private static func loadDeckButtons(
@@ -256,11 +310,7 @@ final class CompanionController: ObservableObject {
                 [DeckButtonConfiguration].self,
                 from: data
               ),
-              buttons.count == 16,
-              buttons.enumerated().allSatisfy({
-                $0.offset == $0.element.slot &&
-                (try? $0.element.protocolLine()) != nil
-              }) else {
+              (try? DeckButtonConfiguration.protocolLines(for: buttons)) != nil else {
             return DeckButtonConfiguration.defaults
         }
         return buttons

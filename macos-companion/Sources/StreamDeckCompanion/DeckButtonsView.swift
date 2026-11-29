@@ -5,7 +5,6 @@ import UniformTypeIdentifiers
 @MainActor
 struct DeckButtonsView: View {
     @EnvironmentObject private var controller: CompanionController
-    @State private var selectedPage = 0
     @State private var selectedSlot = 0
     @State private var showingResetConfirmation = false
 
@@ -22,13 +21,12 @@ struct DeckButtonsView: View {
             syncFooter
         }
         .confirmationDialog(
-            "Restore the original 16-button layout?",
+            "Restore the original four-page layout?",
             isPresented: $showingResetConfirmation
         ) {
             Button("Restore Defaults", role: .destructive) {
-                controller.restoreDefaultDeckButtons()
-                selectedPage = 0
                 selectedSlot = 0
+                controller.restoreDefaultDeckButtons()
             }
         } message: {
             Text("Click Save & Send afterward to apply the restored layout to the deck.")
@@ -40,17 +38,25 @@ struct DeckButtonsView: View {
             Label("Deck layout", systemImage: "rectangle.grid.2x2")
                 .font(.headline)
             Spacer()
-            Picker("Page", selection: $selectedPage) {
-                ForEach(0..<4, id: \.self) { page in
+            Picker("Page", selection: pageSelection) {
+                ForEach(0..<controller.deckPageCount, id: \.self) { page in
                     Text("Page \(page + 1)").tag(page)
                 }
             }
             .labelsHidden()
-            .pickerStyle(.segmented)
-            .frame(width: 310)
-            .onChange(of: selectedPage) { page in
-                selectedSlot = page * 4
+            .pickerStyle(.menu)
+            .fixedSize()
+            Button {
+                let firstSlot = controller.deckButtons.count
+                controller.addDeckPage()
+                if controller.deckButtons.indices.contains(firstSlot) {
+                    selectedSlot = firstSlot
+                }
+            } label: {
+                Label("Add Page", systemImage: "plus")
             }
+            .disabled(controller.deckPageCount >= DeckButtonConfiguration.maximumPageCount)
+            .help("Add four empty buttons, up to \(DeckButtonConfiguration.maximumPageCount) pages")
         }
     }
 
@@ -99,7 +105,7 @@ struct DeckButtonsView: View {
         GroupBox {
             VStack(alignment: .leading, spacing: 13) {
                 HStack {
-                    Text("Page \(selectedPage + 1), Button \(selectedSlot % 4 + 1)")
+                    Text("Page \(selectedPage + 1), Button \(selectedButton.wrappedValue.position + 1)")
                         .font(.headline)
                     Spacer()
                     Menu("Apply Preset") {
@@ -112,7 +118,7 @@ struct DeckButtonsView: View {
                     }
                 }
 
-                Picker("Action", selection: selectedButton.kind) {
+                Picker("Action", selection: selectedKind) {
                     ForEach(DeckActionKind.allCases) { kind in
                         Text(kind.displayName).tag(kind)
                     }
@@ -137,6 +143,21 @@ struct DeckButtonsView: View {
                                     chooseApplication()
                                 }
                             }
+                        }
+                    }
+
+                    if selectedButton.wrappedValue.kind == .shellCommand {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("Shell script")
+                            TextEditor(text: shellScript)
+                                .font(.body.monospaced())
+                                .autocorrectionDisabled()
+                                .frame(minHeight: 110)
+                                .accessibilityLabel("Shell script")
+                                .id(selectedSlot)
+                            Text("Runs with zsh on this Mac while the companion is open and the deck is connected.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                         }
                     }
 
@@ -169,9 +190,6 @@ struct DeckButtonsView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(syncTitle)
                     .font(.callout.weight(.medium))
-                Text("The deck stores the layout and can use it without the companion running.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
             Spacer()
             Button("Restore Defaults") {
@@ -185,15 +203,56 @@ struct DeckButtonsView: View {
     }
 
     private var selectedButton: Binding<DeckButtonConfiguration> {
+        let slot = selectedSlot
+        return Binding(
+            get: {
+                controller.deckButtons.indices.contains(slot)
+                    ? controller.deckButtons[slot] : .empty(at: slot)
+            },
+            set: {
+                if controller.deckButtons.indices.contains(slot) {
+                    controller.deckButtons[slot] = $0
+                }
+            }
+        )
+    }
+
+    private var selectedKind: Binding<DeckActionKind> {
         Binding(
-            get: { controller.deckButtons[selectedSlot] },
-            set: { controller.deckButtons[selectedSlot] = $0 }
+            get: { selectedButton.wrappedValue.kind },
+            set: { kind in
+                var button = selectedButton.wrappedValue
+                button.kind = kind
+                if kind == .shellCommand && button.icon == .none {
+                    button.icon = .terminal
+                }
+                selectedButton.wrappedValue = button
+            }
+        )
+    }
+
+    private var shellScript: Binding<String> {
+        let button = selectedButton
+        return Binding(
+            get: { button.wrappedValue.shellCommand?.script ?? "" },
+            set: { button.wrappedValue.shellCommand = DeckShellCommand(script: $0) }
+        )
+    }
+
+    private var selectedPage: Int {
+        selectedSlot / DeckButtonConfiguration.buttonsPerPage
+    }
+
+    private var pageSelection: Binding<Int> {
+        Binding(
+            get: { selectedPage },
+            set: { selectedSlot = $0 * DeckButtonConfiguration.buttonsPerPage }
         )
     }
 
     private var pageSlots: Range<Int> {
-        let start = selectedPage * 4
-        return start..<(start + 4)
+        let start = selectedPage * DeckButtonConfiguration.buttonsPerPage
+        return start..<(start + DeckButtonConfiguration.buttonsPerPage)
     }
 
     private var targetPlaceholder: String {
@@ -210,6 +269,8 @@ struct DeckButtonsView: View {
             return "Sending layout…"
         case .synced(let date):
             return "Layout sent at \(date.formatted(date: .omitted, time: .shortened))"
+        case .firmwareUpdateRequired:
+            return "Update the deck firmware to use this layout"
         }
     }
 

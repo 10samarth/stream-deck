@@ -19,8 +19,9 @@ Closing the main window keeps the companion running so telemetry continues.
 Click its Dock icon to reopen the window. Use **Stream Deck Companion > Quit
 Stream Deck Companion** or press Command-Q when you want to stop it completely.
 
-It also configures all 16 touchscreen slots across the deck's four pages. Each
-slot can be empty, open a Mac application, open a website, or open the on-device
+It also configures the deck's four default pages and can expand the layout to 16
+pages of four buttons each. Each slot can be empty, open a Mac application,
+open a website, or open the on-device
 Pomodoro, Settings, or Dashboard screen. Labels, icon choices, and colors are
 editable.
 
@@ -90,9 +91,10 @@ like a bootloader request. Repeat the BOOT/reset sequence for later firmware
 uploads.
 
 1. Open the **Deck Buttons** section in the companion.
-2. Choose one of the four pages and select a button in the 2-by-2 preview.
-3. Use **Apply Preset** for a built-in choice, or select **Open application** or
-   **Open website** and enter a custom target.
+2. Choose a page or click **Add Page** to append four empty buttons. Select a
+   button in the 2-by-2 preview. Additional pages require updated firmware.
+3. Use **Apply Preset** for a built-in choice, or select **Open application**,
+   **Open website**, or **Run shell command** and fill in its input.
 4. Edit the label, icon, and color as desired.
 5. Click **Save & Send to Deck**.
 
@@ -102,10 +104,17 @@ deck's USB keyboard interface. Use **Choose App…** to select an installed
 application without typing its name. Website targets must be complete `http://`
 or `https://` URLs and open in Firefox.
 
-Labels are limited to 15 basic ASCII characters, while targets are limited to
-96 characters. The app validates the complete profile before sending it. The
-deck commits all 16 buttons as one transaction and stores the profile in
-non-volatile memory, preventing a partial layout if transmission is interrupted.
+**Run shell command** accepts a single command or a multiline script. The
+updated firmware sends the button's command ID to the companion, which runs the
+saved script with noninteractive `/bin/zsh` from your home directory. Keep the
+companion running and the deck connected by USB. macOS may ask for Automation
+permission when a command uses `osascript` to control an app.
+
+Labels are limited to 15 basic ASCII characters. Application and website
+targets are limited to 96 characters. The app stores shell scripts on the Mac
+and validates the complete profile before sending it. The deck commits all
+configured pages as one transaction and stores the profile in non-volatile
+memory, preventing a partial layout if transmission is interrupted.
 
 Use **Restore Defaults**, followed by **Save & Send to Deck**, to recover the
 original layout. The companion automatically resends its locally saved profile

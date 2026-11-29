@@ -4,7 +4,9 @@
 
 #include "../config/DeckConfig.h"
 #include "../core/Hardware.h"
+#include "../drivers/DisplayOrientation.h"
 #include "../drivers/DisplayPower.h"
+#include "../ui/DeckUI.h"
 #include "../ui/FontScale.h"
 
 namespace {
@@ -23,6 +25,16 @@ constexpr uint16_t TEXT_MUTED = rgb565(145, 148, 153);
 constexpr uint16_t BORDER = rgb565(62, 66, 72);
 constexpr uint16_t BUTTON_BG = rgb565(25, 28, 32);
 constexpr uint16_t ACCENT = rgb565(68, 150, 230);
+
+constexpr int16_t CONTROL_HEIGHT = 38;
+constexpr int16_t ROTATION_Y = 120;
+constexpr int16_t ROTATION_NORMAL_X = 118;
+constexpr int16_t ROTATION_FLIPPED_X = 219;
+constexpr int16_t ROTATION_OPTION_WIDTH = 94;
+constexpr int16_t ACTION_LABELS_X = 7;
+constexpr int16_t ACTION_LABELS_Y = 160;
+constexpr int16_t ACTION_LABELS_WIDTH = DeckConfig::SCREEN_WIDTH - 2 * ACTION_LABELS_X;
+constexpr int16_t MAIN_CONTROLS_Y = 200;
 
 bool visible = false;
 bool advanced = false;
@@ -73,13 +85,11 @@ void drawControl(
   const char* label,
   bool highlighted = false
 ) {
-  constexpr int16_t HEIGHT = 38;
-
   display.fillRoundRect(
     x,
     y,
     width,
-    HEIGHT,
+    CONTROL_HEIGHT,
     5,
     highlighted ? ACCENT : BUTTON_BG
   );
@@ -87,7 +97,7 @@ void drawControl(
     x,
     y,
     width,
-    HEIGHT,
+    CONTROL_HEIGHT,
     5,
     highlighted ? ACCENT : BORDER
   );
@@ -96,9 +106,20 @@ void drawControl(
     x,
     y,
     width,
-    HEIGHT,
+    CONTROL_HEIGHT,
     1,
     TEXT_PRIMARY
+  );
+}
+
+void drawActionLabelsControl() {
+  const bool labelsVisible = DeckUI::actionLabelsVisible();
+  drawControl(
+    ACTION_LABELS_X,
+    ACTION_LABELS_Y,
+    ACTION_LABELS_WIDTH,
+    labelsVisible ? "ACTION LABELS ON" : "ACTION LABELS OFF",
+    labelsVisible
   );
 }
 
@@ -116,17 +137,17 @@ void drawMainScreen() {
   centerText(
     brightnessText,
     0,
-    45,
+    31,
     DeckConfig::SCREEN_WIDTH,
-    55,
+    44,
     4,
     TEXT_PRIMARY
   );
 
   constexpr int16_t BAR_X = 30;
-  constexpr int16_t BAR_Y = 109;
+  constexpr int16_t BAR_Y = 76;
   constexpr int16_t BAR_WIDTH = 260;
-  constexpr int16_t BAR_HEIGHT = 10;
+  constexpr int16_t BAR_HEIGHT = 8;
   display.fillRect(BAR_X, BAR_Y, BAR_WIDTH, BAR_HEIGHT, BORDER);
   display.fillRect(
     BAR_X,
@@ -151,7 +172,7 @@ void drawMainScreen() {
       static_cast<unsigned int>(DisplayPower::dimAfterMinutes())
     );
   }
-  centerText(idleText, 0, 130, DeckConfig::SCREEN_WIDTH, 18, 1, TEXT_MUTED);
+  centerText(idleText, 0, 85, DeckConfig::SCREEN_WIDTH, 16, 1, TEXT_MUTED);
 
   if (DisplayPower::alwaysOn()) {
     snprintf(idleText, sizeof(idleText), "AUTO DIM AND OFF DISABLED");
@@ -163,12 +184,18 @@ void drawMainScreen() {
       static_cast<unsigned int>(DisplayPower::offAfterMinutes())
     );
   }
-  centerText(idleText, 0, 150, DeckConfig::SCREEN_WIDTH, 18, 1, TEXT_MUTED);
+  centerText(idleText, 0, 102, DeckConfig::SCREEN_WIDTH, 16, 1, TEXT_MUTED);
 
-  drawControl(7, 190, 72, "EXIT");
-  drawControl(85, 190, 72, "- 5%");
-  drawControl(163, 190, 72, "+ 5%", true);
-  drawControl(241, 190, 72, "ADV");
+  const bool flipped = DisplayOrientation::isFlipped();
+  centerText("ROTATION", 7, ROTATION_Y, 104, CONTROL_HEIGHT, 1, TEXT_MUTED);
+  drawControl(ROTATION_NORMAL_X, ROTATION_Y, ROTATION_OPTION_WIDTH, "NORMAL", !flipped);
+  drawControl(ROTATION_FLIPPED_X, ROTATION_Y, ROTATION_OPTION_WIDTH, "FLIPPED", flipped);
+  drawActionLabelsControl();
+
+  drawControl(7, MAIN_CONTROLS_Y, 72, "EXIT");
+  drawControl(85, MAIN_CONTROLS_Y, 72, "- 5%");
+  drawControl(163, MAIN_CONTROLS_Y, 72, "+ 5%", true);
+  drawControl(241, MAIN_CONTROLS_Y, 72, "ADV");
 }
 
 void drawValueRow(
@@ -309,7 +336,27 @@ bool handleTouch(int16_t touchX, int16_t touchY) {
   }
 
   if (!advanced) {
-    if (touchY < 180) {
+    if (touchY >= ROTATION_Y && touchY < ROTATION_Y + CONTROL_HEIGHT) {
+      const bool normal = touchX >= ROTATION_NORMAL_X &&
+        touchX < ROTATION_NORMAL_X + ROTATION_OPTION_WIDTH;
+      const bool flipped = touchX >= ROTATION_FLIPPED_X &&
+        touchX < ROTATION_FLIPPED_X + ROTATION_OPTION_WIDTH;
+      if ((normal || flipped) && DisplayOrientation::setFlipped(flipped)) {
+        drawMainScreen();
+      }
+      return false;
+    }
+
+    if (
+      touchX >= ACTION_LABELS_X && touchX < ACTION_LABELS_X + ACTION_LABELS_WIDTH &&
+      touchY >= ACTION_LABELS_Y && touchY < ACTION_LABELS_Y + CONTROL_HEIGHT
+    ) {
+      DeckUI::setActionLabelsVisible(!DeckUI::actionLabelsVisible());
+      drawActionLabelsControl();
+      return false;
+    }
+
+    if (touchY < MAIN_CONTROLS_Y) {
       return false;
     }
 
@@ -353,6 +400,8 @@ bool handleTouch(int16_t touchX, int16_t touchY) {
     } else {
       DisplayPower::restoreDefaults();
       FontScale::setOffset(0);
+      DisplayOrientation::setFlipped(false);
+      DeckUI::setActionLabelsVisible(true);
       drawAdvancedScreen();
     }
     return false;

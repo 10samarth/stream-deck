@@ -17,10 +17,14 @@ namespace {
 
 constexpr size_t LINE_SIZE = 192;
 constexpr uint16_t MAX_BYTES_PER_UPDATE = 192;
+// USB can deliver a complete 64-button configuration before the loop drains it.
+constexpr size_t RX_BUFFER_SIZE = 12 * 1024;
 constexpr size_t TX_BUFFER_SIZE = 8192;
 constexpr uint8_t FRAME_MAGIC_0 = 0xA5;
 constexpr uint8_t FRAME_MAGIC_1 = 0x5A;
 constexpr uint8_t FRAME_VERSION = 2;
+constexpr uint8_t SHELL_COMMAND_CAPABILITY = 0x01;
+constexpr uint8_t EXPANDED_PAGES_CAPABILITY = 0x02;
 constexpr size_t FRAME_HEADER_SIZE = 8;
 constexpr size_t FRAME_CHECKSUM_SIZE = 2;
 constexpr uint16_t MAX_FRAME_PAYLOAD_SIZE = 1024;
@@ -114,7 +118,19 @@ void parseLine() {
   unsigned int third;
 
   if (strcmp(lineBuffer, "CONFIG BEGIN 1") == 0) {
-    ActionConfig::beginUpdate();
+    ActionConfig::beginUpdate(ActionConfig::DEFAULT_PAGE_COUNT);
+    return;
+  }
+
+  if (strncmp(lineBuffer, "CONFIG BEGIN ", 13) == 0) {
+    int end = 0;
+    if (sscanf(lineBuffer, "CONFIG BEGIN 2 %u%n", &first, &end) != 1 ||
+        end == 0 || lineBuffer[end] != '\0' ||
+        first > ActionConfig::MAX_PAGE_COUNT ||
+        !ActionConfig::beginUpdate(static_cast<uint8_t>(first))) {
+      ActionConfig::cancelUpdate();
+      enqueueLegacyLine("CONFIG ERROR PAGES");
+    }
     return;
   }
 
@@ -128,46 +144,38 @@ void parseLine() {
       enqueueLegacyLine("CONFIG OK");
       DeckUI::configurationChanged();
     } else {
-      enqueueLegacyLine("CONFIG ERROR INCOMPLETE");
+      enqueueLegacyLine("CONFIG ERROR COMMIT");
     }
     return;
   }
 
-  unsigned int fourth;
-  int payloadOffset = 0;
-  if (
-    sscanf(
-      lineBuffer,
-      "BUTTON %u %u %u %u %n",
-      &first,
-      &second,
-      &third,
-      &fourth,
-      &payloadOffset
-    ) == 4 &&
-    first < ActionConfig::SLOT_COUNT &&
-    second <= ACTION_KIND_AGENT &&
-    // Keep this bound at the newest ActionId; the Agent icon is part of the
-    // full profile transaction and must not make the whole update fail.
-    third <= ACTION_AGENT &&
-    fourth <= 0xFFFFU
-  ) {
-    char* label = lineBuffer + payloadOffset;
-    char* separator = strchr(label, '|');
-    if (separator != nullptr) {
-      *separator = '\0';
-      const char* target = separator + 1;
-      if (ActionConfig::stageAction(
-            static_cast<uint8_t>(first),
-            static_cast<ActionKind>(second),
-            static_cast<ActionId>(third),
-            static_cast<uint16_t>(fourth),
-            label,
-            target
-          )) {
-        return;
+  if (strncmp(lineBuffer, "BUTTON ", 7) == 0) {
+    unsigned int fourth;
+    int payloadOffset = 0;
+    if (
+      sscanf(lineBuffer, "BUTTON %u %u %u %u %n",
+             &first, &second, &third, &fourth, &payloadOffset) == 4 &&
+      payloadOffset > 0 && first < ActionConfig::MAX_SLOT_COUNT &&
+      second <= ACTION_KIND_SHELL_COMMAND && third <= ACTION_TERMINAL &&
+      fourth <= 0xFFFFU
+    ) {
+      char* label = lineBuffer + payloadOffset;
+      char* separator = strchr(label, '|');
+      if (separator != nullptr) {
+        *separator = '\0';
+        if (ActionConfig::stageAction(
+              static_cast<uint8_t>(first),
+              static_cast<ActionKind>(second),
+              static_cast<ActionId>(third),
+              static_cast<uint16_t>(fourth),
+              label,
+              separator + 1
+            )) {
+          return;
+        }
       }
     }
+    ActionConfig::cancelUpdate();
     enqueueLegacyLine("CONFIG ERROR BUTTON");
     return;
   }
@@ -306,7 +314,9 @@ void processFrame() {
 
   switch (type) {
     case HostLink::MessageType::HELLO: {
-      const uint8_t capabilities[] = {FRAME_VERSION};
+      const uint8_t capabilities[] = {
+        FRAME_VERSION, SHELL_COMMAND_CAPABILITY | EXPANDED_PAGES_CAPABILITY
+      };
       HostLink::sendFrame(
         HostLink::MessageType::HELLO,
         capabilities,
@@ -443,7 +453,7 @@ namespace HostLink {
 
 void begin() {
   AgentData::begin();
-  DeckSerial.setRxBufferSize(4096);
+  DeckSerial.setRxBufferSize(RX_BUFFER_SIZE);
   // Do not let an ordinary macOS CDC open be interpreted as the TinyUSB
   // bootloader handshake. The cu.usbmodem driver toggles DTR/RTS while it
   // opens a port, which is indistinguishable from an upload request here.
@@ -466,6 +476,16 @@ void update() {
     }
   }
   drainTransmitBuffer();
+}
+
+void sendShellCommand(const char* commandId) {
+  if (DeckSerial) {
+    sendFrame(
+      MessageType::RUN_SHELL_COMMAND,
+      reinterpret_cast<const uint8_t*>(commandId),
+      strlen(commandId)
+    );
+  }
 }
 
 bool sendFrame(MessageType type, const uint8_t* payload, uint16_t length) {

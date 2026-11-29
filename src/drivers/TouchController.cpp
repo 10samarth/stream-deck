@@ -3,6 +3,7 @@
 #include <Wire.h>
 
 #include "../config/DeckConfig.h"
+#include "DisplayOrientation.h"
 
 namespace TouchController {
 
@@ -57,14 +58,18 @@ bool read(int16_t& screenX, int16_t& screenY) {
   const uint16_t rawX = ((xHigh & 0x0F) << 8) | xLow;
   const uint16_t rawY = ((yHigh & 0x0F) << 8) | yLow;
 
-  // Mapping for display.setRotation(3).
-  screenX = 319 - rawY;
-  screenY = rawX;
+  if (rawX >= DeckConfig::SCREEN_HEIGHT || rawY >= DeckConfig::SCREEN_WIDTH) {
+    return false;
+  }
 
-  return screenX >= 0 &&
-         screenX < DeckConfig::SCREEN_WIDTH &&
-         screenY >= 0 &&
-         screenY < DeckConfig::SCREEN_HEIGHT;
+  if (DisplayOrientation::isFlipped()) {
+    screenX = rawY;
+    screenY = DeckConfig::SCREEN_HEIGHT - 1 - rawX;
+  } else {
+    screenX = DeckConfig::SCREEN_WIDTH - 1 - rawY;
+    screenY = rawX;
+  }
+  return true;
 }
 
 }  // namespace TouchController

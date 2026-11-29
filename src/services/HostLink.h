@@ -29,10 +29,12 @@ enum class MessageType : uint8_t {
 
   TELEMETRY = 0x40,
   BUTTON_CONFIGURATION = 0x41,
+  RUN_SHELL_COMMAND = 0x42,
 };
 
 void begin();
 void update();
+void sendShellCommand(const char* commandId);
 bool sendFrame(MessageType type, const uint8_t* payload, uint16_t length);
 
 }  // namespace HostLink
