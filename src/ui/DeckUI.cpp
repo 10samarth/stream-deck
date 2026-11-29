@@ -12,6 +12,9 @@
 #include "../apps/SettingsApp.h"
 #include "../config/DeckConfig.h"
 #include "../core/Hardware.h"
+#include "../services/ContextData.h"
+#include "ContextPage.h"
+#include "DeckButton.h"
 #include "FontScale.h"
 #include "NotificationOverlay.h"
 
@@ -47,14 +50,9 @@ constexpr uint16_t SCREEN_BG = rgb565(15, 15, 17);
 constexpr uint16_t BORDER_COLOR = rgb565(80, 80, 85);
 constexpr char ACTION_LABELS_KEY[] = "actionLabels";
 
-struct DeckButton {
-  int16_t x;
-  int16_t y;
-  int16_t width;
-  int16_t height;
-};
+using ButtonBounds = DeckButton::Bounds;
 
-constexpr DeckButton BUTTON_LAYOUT[] = {
+constexpr ButtonBounds BUTTON_LAYOUT[] = {
   {5, 5, 152, 112},
   {163, 5, 152, 112},
   {5, 123, 152, 112},
@@ -67,6 +65,9 @@ static_assert(BUTTON_COUNT == ActionConfig::BUTTONS_PER_PAGE,
 constexpr int16_t SWIPE_MIN_DISTANCE = 60;
 
 uint8_t currentPage = 0;
+bool contextOpen = false;
+ContextData::Snapshot displayedContext = {};
+ContextData::Snapshot contextAtTouchStart = {};
 bool showActionLabels = true;
 bool touchActive = false;
 bool swipeHandled = false;
@@ -76,24 +77,13 @@ int16_t touchStartX = 0;
 int16_t touchStartY = 0;
 
 void drawIconCentered(
-  const DeckButton& button,
+  const ButtonBounds& button,
   const uint16_t* bitmap,
   const uint8_t* mask,
   uint16_t iconWidth,
   uint16_t iconHeight
 ) {
-  const int16_t iconX = button.x + (button.width - iconWidth) / 2;
-  const int16_t iconY = button.y +
-    (showActionLabels ? 9 : (button.height - iconHeight) / 2);
-
-  display.drawRGBBitmap(
-    iconX,
-    iconY,
-    bitmap,
-    mask,
-    iconWidth,
-    iconHeight
-  );
+  DeckButton::drawIcon(display, button, bitmap, mask, iconWidth, iconHeight, showActionLabels);
 }
 
 uint16_t contrastingTextColor(uint16_t color) {
@@ -104,34 +94,7 @@ uint16_t contrastingTextColor(uint16_t color) {
   return brightness > 150 ? ILI9341_BLACK : ILI9341_WHITE;
 }
 
-void drawActionLabel(const DeckButton& button, const DeckAction& action) {
-  int16_t boundsX;
-  int16_t boundsY;
-  uint16_t textWidth;
-  uint16_t textHeight;
-  FontScale::setTextSize(display, 1);
-  display.setTextColor(contrastingTextColor(action.color));
-  display.setTextWrap(false);
-  display.getTextBounds(
-    action.label,
-    0,
-    0,
-    &boundsX,
-    &boundsY,
-    &textWidth,
-    &textHeight
-  );
-  display.setCursor(
-    button.x + (button.width - static_cast<int16_t>(textWidth)) / 2,
-    button.y + button.height - 15
-  );
-  display.print(action.label);
-}
-
-void drawButton(uint8_t index) {
-  const DeckButton& button = BUTTON_LAYOUT[index];
-  const DeckAction& action = ActionConfig::actionAt(currentPage, index);
-
+void drawButton(const ButtonBounds& button, const DeckAction& action) {
   if (action.kind == ACTION_KIND_NONE) {
     display.fillRect(
       button.x,
@@ -148,7 +111,7 @@ void drawButton(uint8_t index) {
     button.y,
     button.width,
     button.height,
-    12,
+    DeckButton::CORNER_RADIUS,
     action.color
   );
   display.drawRoundRect(
@@ -156,7 +119,7 @@ void drawButton(uint8_t index) {
     button.y,
     button.width,
     button.height,
-    12,
+    DeckButton::CORNER_RADIUS,
     BORDER_COLOR
   );
 
@@ -233,15 +196,69 @@ void drawButton(uint8_t index) {
       break;
   }
   if (showActionLabels) {
-    drawActionLabel(button, action);
+    DeckButton::drawLabel(display, button, action.label, contrastingTextColor(action.color));
   }
+}
+
+void restoreDeckBackground() {
+  // Repaint only the gaps and the areas around the rounded corners.
+  const auto& topLeft = BUTTON_LAYOUT[0];
+  const auto& bottomRight = BUTTON_LAYOUT[BUTTON_COUNT - 1];
+  const int16_t right = bottomRight.x + bottomRight.width;
+  const int16_t bottom = bottomRight.y + bottomRight.height;
+  const int16_t gutterX = topLeft.x + topLeft.width;
+  const int16_t gutterY = topLeft.y + topLeft.height;
+  constexpr int16_t radius = DeckButton::CORNER_RADIUS;
+
+  display.startWrite();
+  display.writeFillRect(0, 0, topLeft.x, DeckConfig::SCREEN_HEIGHT, SCREEN_BG);
+  display.writeFillRect(right, 0, DeckConfig::SCREEN_WIDTH - right,
+                        DeckConfig::SCREEN_HEIGHT, SCREEN_BG);
+  display.writeFillRect(gutterX, 0, bottomRight.x - gutterX,
+                        DeckConfig::SCREEN_HEIGHT, SCREEN_BG);
+  display.writeFillRect(topLeft.x, 0, right - topLeft.x, topLeft.y, SCREEN_BG);
+  display.writeFillRect(topLeft.x, gutterY, right - topLeft.x,
+                        bottomRight.y - gutterY, SCREEN_BG);
+  display.writeFillRect(topLeft.x, bottom, right - topLeft.x,
+                        DeckConfig::SCREEN_HEIGHT - bottom, SCREEN_BG);
+  for (const auto& button : BUTTON_LAYOUT) {
+    const int16_t cornerX = button.x + button.width - radius;
+    const int16_t cornerY = button.y + button.height - radius;
+    display.writeFillRect(button.x, button.y, radius, radius, SCREEN_BG);
+    display.writeFillRect(cornerX, button.y, radius, radius, SCREEN_BG);
+    display.writeFillRect(button.x, cornerY, radius, radius, SCREEN_BG);
+    display.writeFillRect(cornerX, cornerY, radius, radius, SCREEN_BG);
+  }
+  display.endWrite();
+}
+
+void drawContextButton(uint8_t index) {
+  const auto& button = BUTTON_LAYOUT[index];
+  if (displayedContext.profile == ContextData::Profile::LAUNCHER) {
+    drawButton(button, ActionConfig::actionAt(0, index));
+    return;
+  }
+  ContextPage::drawButton(display, displayedContext.profile, index, button, showActionLabels);
 }
 
 void drawPage() {
   // Buttons overwrite the previous page directly to minimize page-switch flicker.
-  for (uint8_t i = 0; i < BUTTON_COUNT; i++) {
-    drawButton(i);
+  if (contextOpen) {
+    displayedContext = ContextData::current();
   }
+  for (uint8_t i = 0; i < BUTTON_COUNT; i++) {
+    if (contextOpen) {
+      drawContextButton(i);
+    } else {
+      drawButton(BUTTON_LAYOUT[i], ActionConfig::actionAt(currentPage, i));
+    }
+  }
+}
+
+void closeContext() {
+  contextOpen = false;
+  restoreDeckBackground();
+  drawPage();
 }
 
 void nextPage() {
@@ -305,7 +322,7 @@ void handleTap(int16_t touchX, int16_t touchY) {
   }
 
   for (uint8_t i = 0; i < BUTTON_COUNT; i++) {
-    const DeckButton& button = BUTTON_LAYOUT[i];
+    const auto& button = BUTTON_LAYOUT[i];
     const bool inside =
       touchX >= button.x &&
       touchX < button.x + button.width &&
@@ -314,7 +331,29 @@ void handleTap(int16_t touchX, int16_t touchY) {
 
     if (inside) {
       // No redraw or pressed animation: keep normal taps fast and flicker-free.
-      const DeckAction& action = ActionConfig::actionAt(currentPage, i);
+      if (contextOpen) {
+        using ContextData::Profile;
+        const auto latest = ContextData::current();
+        if (latest.profile != contextAtTouchStart.profile ||
+            latest.generation != contextAtTouchStart.generation) {
+          return;
+        }
+        if (latest.profile != Profile::LAUNCHER) {
+          if (i > 0 && (latest.profile == Profile::FIREFOX_PLAYING ||
+                        latest.profile == Profile::FIREFOX_PAUSED)) {
+            constexpr uint16_t VOLUME_CONTROLS[] = {
+              CONSUMER_CONTROL_MUTE,
+              CONSUMER_CONTROL_VOLUME_DECREMENT,
+              CONSUMER_CONTROL_VOLUME_INCREMENT,
+            };
+            MacActions::sendConsumerControl(VOLUME_CONTROLS[i - 1]);
+          } else {
+            ContextData::sendTap(contextAtTouchStart, i);
+          }
+          return;
+        }
+      }
+      const DeckAction& action = ActionConfig::actionAt(contextOpen ? 0 : currentPage, i);
       if (action.kind == ACTION_KIND_POMODORO) {
         PomodoroApp::open();
       } else if (action.kind == ACTION_KIND_SETTINGS) {
@@ -380,6 +419,7 @@ void showTouchUnavailable() {
 void beginTouch(int16_t touchX, int16_t touchY) {
   touchActive = true;
   swipeHandled = false;
+  contextAtTouchStart = displayedContext;
   agentVoiceTouch =
     !NotificationOverlay::isVisible() &&
     AgentApp::beginVoiceTouch(touchX, touchY);
@@ -428,6 +468,19 @@ void updateTouch(int16_t touchX, int16_t touchY) {
     return;
   }
 
+  if (!AgentApp::isOpen() && !DashboardApp::isOpen() &&
+      verticalDistance >= SWIPE_MIN_DISTANCE && verticalDistance > horizontalDistance) {
+    swipeHandled = true;
+    if (contextOpen && deltaY > 0) {
+      closeContext();
+    } else if (!contextOpen && deltaY < 0) {
+      contextOpen = true;
+      restoreDeckBackground();
+      drawPage();
+    }
+    return;
+  }
+
   if (
     horizontalDistance < SWIPE_MIN_DISTANCE ||
     horizontalDistance <= verticalDistance
@@ -452,6 +505,8 @@ void updateTouch(int16_t touchX, int16_t touchY) {
     } else {
       DashboardApp::previousPage();
     }
+  } else if (contextOpen) {
+    closeContext();
   } else if (deltaX < 0) {
     nextPage();
   } else {
@@ -489,6 +544,22 @@ void update() {
   PomodoroApp::update();
   DashboardApp::update();
   AgentApp::update();
+  if (contextOpen && !touchActive && !AgentApp::isOpen() && !DashboardApp::isOpen() &&
+      !SettingsApp::isOpen() && !PomodoroApp::isOpen()) {
+    const auto next = ContextData::current();
+    using ContextData::Profile;
+    const bool mediaToggle =
+      (displayedContext.profile == Profile::FIREFOX_PLAYING && next.profile == Profile::FIREFOX_PAUSED) ||
+      (displayedContext.profile == Profile::FIREFOX_PAUSED && next.profile == Profile::FIREFOX_PLAYING);
+    if (mediaToggle) {
+      displayedContext = next;
+      drawContextButton(0);
+    } else if (displayedContext.profile != next.profile) {
+      drawPage();
+    } else {
+      displayedContext = next;
+    }
+  }
 }
 
 void redrawCurrentSurface() {
@@ -501,6 +572,7 @@ void redrawCurrentSurface() {
   } else if (PomodoroApp::isOpen()) {
     PomodoroApp::redraw();
   } else {
+    restoreDeckBackground();
     drawPage();
   }
 }
@@ -511,11 +583,20 @@ void configurationChanged() {
     swipeHandled = touchActive;
   }
   if (
+    !NotificationOverlay::isVisible() &&
     !DashboardApp::isOpen() &&
     !SettingsApp::isOpen() &&
     !PomodoroApp::isOpen() &&
     !AgentApp::isOpen()
   ) {
+    if (contextOpen) {
+      if (displayedContext.profile != ContextData::Profile::LAUNCHER) {
+        return;
+      }
+      if (touchActive) {
+        swipeHandled = true;
+      }
+    }
     drawPage();
   }
 }

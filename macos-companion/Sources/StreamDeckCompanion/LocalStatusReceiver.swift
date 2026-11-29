@@ -2,37 +2,61 @@ import Darwin
 import Foundation
 
 enum LocalStatusReceiverError: LocalizedError {
-    case bindFailed
+    case bindFailed(label: String)
 
     var errorDescription: String? {
-        "Could not listen for USVSB status on 127.0.0.1. Check whether the port is already in use."
+        switch self {
+        case .bindFailed(let label):
+            "Could not listen for \(label) on 127.0.0.1. Check whether the port is already in use."
+        }
     }
 }
 
 final class LocalStatusReceiver: @unchecked Sendable {
     private let port: UInt16
-    private let allowedOrigin: String
+    private let label: String
+    private let path: String
+    private let allowsOrigin: @Sendable (String) -> Bool
     private let key: [UInt8]
-    private let onSnapshot: @Sendable (USVSBStatus) -> Void
+    private let handleJSON: @Sendable (Data) -> Data?
     private let lock = NSLock()
     private var listener: Int32 = -1
     private var task: Task<Void, Never>?
 
-    init(
+    convenience init(
         port: UInt16,
         extensionID: String,
         pairingKey: String,
         onSnapshot: @escaping @Sendable (USVSBStatus) -> Void
     ) {
+        self.init(port: port, label: "USVSB status", path: "/api/bookmyslot/status",
+                  pairingKey: pairingKey, allowsOrigin: { $0 == "chrome-extension://\(extensionID)" }) { body in
+            guard let snapshot = try? JSONDecoder().decode(USVSBStatus.self, from: body),
+                  snapshot.isValid(now: Date()) else { return nil }
+            onSnapshot(snapshot)
+            return Data()
+        }
+    }
+
+    init(
+        port: UInt16,
+        label: String,
+        path: String,
+        pairingKey: String,
+        allowsOrigin: @escaping @Sendable (String) -> Bool,
+        handleJSON: @escaping @Sendable (Data) -> Data?
+    ) {
         self.port = port
-        allowedOrigin = "chrome-extension://\(extensionID)"
+        self.label = label
+        self.path = path
+        self.allowsOrigin = allowsOrigin
         key = Array(pairingKey.utf8)
-        self.onSnapshot = onSnapshot
+        self.handleJSON = handleJSON
     }
 
     func start() throws {
         let descriptor = Darwin.socket(AF_INET, SOCK_STREAM, 0)
-        guard descriptor >= 0 else { throw LocalStatusReceiverError.bindFailed }
+        guard descriptor >= 0 else { throw LocalStatusReceiverError.bindFailed(label: label) }
         var reuse: Int32 = 1
         _ = withUnsafePointer(to: &reuse) {
             setsockopt(descriptor, SOL_SOCKET, SO_REUSEADDR, $0, socklen_t(MemoryLayout<Int32>.size))
@@ -49,7 +73,7 @@ final class LocalStatusReceiver: @unchecked Sendable {
         }
         guard bound == 0, Darwin.listen(descriptor, 4) == 0 else {
             Darwin.close(descriptor)
-            throw LocalStatusReceiverError.bindFailed
+            throw LocalStatusReceiverError.bindFailed(label: label)
         }
         lock.lock()
         listener = descriptor
@@ -100,7 +124,7 @@ final class LocalStatusReceiver: @unchecked Sendable {
             respond(client, status: 400)
             return
         }
-        guard request.path == "/api/bookmyslot/status" else {
+        guard request.path == path else {
             respond(client, status: 404)
             return
         }
@@ -109,12 +133,12 @@ final class LocalStatusReceiver: @unchecked Sendable {
             return
         }
         let origin = request.headers["origin"]
-        guard origin == nil || origin == allowedOrigin else {
+        guard origin.map(allowsOrigin) ?? true else {
             respond(client, status: 403)
             return
         }
         if request.method == "OPTIONS" {
-            guard origin == allowedOrigin,
+            guard let origin,
                   request.headers["access-control-request-method"] == "POST",
                   let requested = request.headers["access-control-request-headers"] else {
                 respond(client, status: 403)
@@ -127,7 +151,7 @@ final class LocalStatusReceiver: @unchecked Sendable {
                 respond(client, status: 403)
                 return
             }
-            respond(client, status: 204, cors: true)
+            respond(client, status: 204, origin: origin)
             return
         }
         guard request.method == "POST" else {
@@ -141,11 +165,6 @@ final class LocalStatusReceiver: @unchecked Sendable {
             respond(client, status: 401)
             return
         }
-        guard let snapshot = try? JSONDecoder().decode(USVSBStatus.self, from: request.body),
-              snapshot.isValid(now: Date()) else {
-            respond(client, status: 400)
-            return
-        }
         lock.lock()
         let active = listener >= 0
         lock.unlock()
@@ -153,8 +172,11 @@ final class LocalStatusReceiver: @unchecked Sendable {
             respond(client, status: 503)
             return
         }
-        onSnapshot(snapshot)
-        respond(client, status: 204, cors: origin == allowedOrigin)
+        guard let reply = handleJSON(request.body) else {
+            respond(client, status: 400, origin: origin)
+            return
+        }
+        respond(client, status: reply.isEmpty ? 204 : 200, origin: origin, body: reply)
     }
 
     private func matchesKey(_ candidate: [UInt8]) -> Bool {
@@ -232,20 +254,22 @@ final class LocalStatusReceiver: @unchecked Sendable {
         return 0
     }
 
-    private func respond(_ client: Int32, status: Int, cors: Bool = false) {
-        let reason = status == 204 ? "No Content" : status == 400 ? "Bad Request" :
+    private func respond(_ client: Int32, status: Int, origin: String? = nil, body: Data = Data()) {
+        let reason = status == 200 ? "OK" : status == 204 ? "No Content" : status == 400 ? "Bad Request" :
             status == 401 ? "Unauthorized" : status == 403 ? "Forbidden" :
             status == 404 ? "Not Found" : status == 503 ? "Service Unavailable" :
             "Method Not Allowed"
-        let corsHeaders = cors
-            ? "Access-Control-Allow-Origin: \(allowedOrigin)\r\n" +
+        let corsHeaders = origin.map {
+            "Access-Control-Allow-Origin: \($0)\r\n" +
               "Access-Control-Allow-Methods: POST, OPTIONS\r\n" +
               "Access-Control-Allow-Headers: Authorization, Content-Type\r\n" +
               "Vary: Origin\r\n"
-            : ""
-        let response = "HTTP/1.1 \(status) \(reason)\r\nContent-Length: 0\r\n" +
-            "Connection: close\r\n\(corsHeaders)\r\n"
-        let bytes = Array(response.utf8)
+        } ?? ""
+        let contentType = body.isEmpty ? "" : "Content-Type: application/json\r\n"
+        let response = "HTTP/1.1 \(status) \(reason)\r\nContent-Length: \(body.count)\r\n" +
+            "Connection: close\r\n\(corsHeaders)\(contentType)\r\n"
+        var bytes = Data(response.utf8)
+        bytes.append(body)
         var offset = 0
         while offset < bytes.count {
             let sent = bytes.withUnsafeBytes { pointer in

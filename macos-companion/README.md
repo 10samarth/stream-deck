@@ -68,6 +68,49 @@ ask for confirmation the first time it opens. Control-click the app, choose
 5. Wait for the status card to turn green and show the `/dev/cu.usbmodem…`
    device path.
 
+## Context mode
+
+Swipe up from any launcher page to open Context. Swipe down or sideways to
+return to the page you came from. Context uses the focused Mac app and shows
+your first launcher page when the app has no profile or the companion disconnects.
+The mode requires the updated companion and firmware.
+
+In **Deck Buttons → Context mode**, click **Allow Keyboard Shortcuts** and enable
+Stream Deck Companion in **System Settings → Privacy & Security → Accessibility**.
+Enable it once for Firefox, VS Code, and ChatGPT shortcuts. In ChatGPT desktop,
+assign **Search chats** to **⌘⇧K** in **Settings → Keyboard Shortcuts** to use the
+Search Chats button.
+
+| Context | Buttons |
+| --- | --- |
+| Firefox | Bookmarks Sidebar, Close Other Tabs, Reopen Tab, Add/Remove Bookmark |
+| Firefox media | Play or Pause, Mute, Volume Down, Volume Up |
+| VS Code | Start/Continue Debugging, Toggle Breakpoint, Terminal, Quick Open |
+| ChatGPT desktop | New Chat, Temporary Chat, Search Chats, Sidebar |
+| ChatGPT in Firefox | New Chat, Search Chats, Find in Page, Reopen Tab |
+
+Bookmarks Sidebar opens or closes Firefox’s native Bookmarks sidebar. Close
+Other Tabs keeps the active tab and closes every other tab in its window,
+including pinned tabs. Add/Remove Bookmark saves the current page or removes
+its existing bookmarks from Firefox. Closing tabs and changing bookmarks require
+the paired add-on and its tab and bookmark permissions.
+
+For Firefox tab and bookmark actions, media, and ChatGPT tab detection, enable
+**Enable Firefox context add-on** in the companion and copy the pairing key.
+In Firefox, open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on**,
+and select [the add-on manifest](../firefox-context/manifest.json). Open
+**Stream Deck Context → Preferences** in `about:addons`, paste the key, and
+save. The add-on’s Preferences show whether it is connected and detecting
+playback. Reload any tabs that were already open. Firefox removes the temporary
+add-on on restart. Use **Load Temporary Add-on** again after restarting Firefox.
+
+Playback controls prefer HTML audio or video in the active Firefox tab, including
+embedded players, and can also follow playback in another Firefox tab. Active
+playback shows the media buttons even while another Mac app has focus. When
+playback pauses, apps with their own Context profile can show their shortcuts
+again. Volume buttons adjust your Mac’s output. The add-on sends playback state
+and an opaque target ID over the local connection on port 3978.
+
 ## Configure deck buttons
 
 The updated firmware must be uploaded to the deck once before configuration
@@ -97,6 +140,10 @@ uploads.
    **Open website**, or **Run shell command** and fill in its input.
 4. Edit the label, icon, and color as desired.
 5. Click **Save & Send to Deck**.
+
+To remove a page, select it, click **Delete Page**, and confirm. The remaining
+pages keep their buttons and move up in order. The deck requires at least four
+pages. Click **Save & Send to Deck** to apply the change.
 
 Application targets use the app's macOS display name, such as `Safari`,
 `Spotify`, or `Visual Studio Code`. They are opened through Spotlight by the

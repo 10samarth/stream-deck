@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Stream Deck Context</title>
+</head>
+<body>
+  <form>
+    <label for="pairing-key">Pairing key from Stream Deck Companion</label>
+    <input id="pairing-key" type="password" size="64" required
+           minlength="64" maxlength="64" pattern="[a-f0-9]{64}" autocomplete="off">
+    <button>Save</button>
+    <button type="button" id="forget">Forget key</button>
+    <p role="status" id="pairing-status"></p>
+  </form>
+  <p id="connection-status">Checking the connection.</p>
+  <script src="options.js"></script>
+</body>
+</html>

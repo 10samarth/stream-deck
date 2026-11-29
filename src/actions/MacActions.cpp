@@ -48,6 +48,12 @@ void openURLInFirefox(const char* url) {
 
 namespace MacActions {
 
+void sendConsumerControl(uint16_t control) {
+  ConsumerControl.press(control);
+  delay(25);
+  ConsumerControl.release();
+}
+
 void run(ActionId action) {
   switch (action) {
     case ACTION_FIREFOX:

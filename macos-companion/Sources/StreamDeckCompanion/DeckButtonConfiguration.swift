@@ -177,7 +177,7 @@ struct DeckButtonConfiguration: Codable, Equatable, Identifiable, Sendable {
     static let defaultPageCount = 4
     static let maximumPageCount = 16
 
-    let slot: Int
+    private(set) var slot: Int
     var kind: DeckActionKind
     var icon: DeckIcon
     var color: DeckColorChoice
@@ -191,6 +191,21 @@ struct DeckButtonConfiguration: Codable, Equatable, Identifiable, Sendable {
 
     static func empty(at slot: Int) -> Self {
         .init(slot: slot, kind: .empty, icon: .none, color: .charcoal, label: "", target: "")
+    }
+
+    static func removingPage(_ page: Int, from buttons: [Self]) -> [Self]? {
+        let pageCount = buttons.count / buttonsPerPage
+        guard pageCount > defaultPageCount, (0..<pageCount).contains(page) else {
+            return nil
+        }
+
+        let firstSlot = page * buttonsPerPage
+        var remaining = buttons
+        remaining.removeSubrange(firstSlot..<(firstSlot + buttonsPerPage))
+        for slot in firstSlot..<remaining.count {
+            remaining[slot].slot = slot
+        }
+        return remaining
     }
 
     static func protocolLines(for buttons: [Self]) throws -> [String] {

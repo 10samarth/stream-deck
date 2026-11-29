@@ -7,6 +7,7 @@ struct DeckButtonsView: View {
     @EnvironmentObject private var controller: CompanionController
     @State private var selectedSlot = 0
     @State private var showingResetConfirmation = false
+    @State private var showingDeleteConfirmation = false
 
     private let columns = [
         GridItem(.flexible(), spacing: 12),
@@ -30,6 +31,18 @@ struct DeckButtonsView: View {
             }
         } message: {
             Text("Click Save & Send afterward to apply the restored layout to the deck.")
+        }
+        .alert("Delete Page \(selectedPage + 1)?", isPresented: $showingDeleteConfirmation) {
+            Button("Cancel", role: .cancel) {}
+            Button("Delete Page", role: .destructive) {
+                let page = selectedPage
+                if controller.deleteDeckPage(at: page) {
+                    selectedSlot = min(page, controller.deckPageCount - 1)
+                        * DeckButtonConfiguration.buttonsPerPage
+                }
+            }
+        } message: {
+            Text("This removes the page and its four buttons. Click Save & Send to Deck to apply the change.")
         }
     }
 
@@ -57,6 +70,13 @@ struct DeckButtonsView: View {
             }
             .disabled(controller.deckPageCount >= DeckButtonConfiguration.maximumPageCount)
             .help("Add four empty buttons, up to \(DeckButtonConfiguration.maximumPageCount) pages")
+            Button {
+                showingDeleteConfirmation = true
+            } label: {
+                Label("Delete Page", systemImage: "trash")
+            }
+            .disabled(controller.deckPageCount <= DeckButtonConfiguration.defaultPageCount)
+            .help("Delete the selected page. The deck requires at least four pages.")
         }
     }
 

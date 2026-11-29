@@ -1,4 +1,5 @@
 import Combine
+import CoreGraphics
 import Foundation
 import ServiceManagement
 import Security
@@ -24,6 +25,8 @@ final class CompanionController: ObservableObject {
         static let localStatusPort = "localStatusPort"
         static let localStatusExtensionID = "localStatusExtensionID"
         static let localStatusPairingKey = "localStatusPairingKey"
+        static let firefoxContextEnabled = "firefoxContextEnabled"
+        static let firefoxContextPairingKey = "firefoxContextPairingKey"
     }
 
     @Published var automaticPort: Bool
@@ -36,6 +39,13 @@ final class CompanionController: ObservableObject {
     @Published var localStatusPort: String
     @Published var localStatusExtensionID: String
     @Published private(set) var localStatusPairingKey: String
+    @Published var firefoxContextEnabled: Bool {
+        didSet {
+            defaults.set(firefoxContextEnabled, forKey: Key.firefoxContextEnabled)
+            configureFirefoxContext()
+        }
+    }
+    let firefoxContextPairingKey: String
     @Published var deckButtons: [DeckButtonConfiguration]
     @Published private(set) var connectionState = DeckConnectionState.searching
     @Published private(set) var lastTelemetryDate: Date?
@@ -45,6 +55,7 @@ final class CompanionController: ObservableObject {
         DeckConfigurationSyncState.waiting
 
     private let defaults: UserDefaults
+    private let deckContext = DeckContextController()
     private var service: CompanionService?
     private var serviceID = UUID()
     private var protocolV2Ready = false
@@ -71,20 +82,16 @@ final class CompanionController: ObservableObject {
         localStatusEnabled = defaults.bool(forKey: Key.localStatusEnabled)
         localStatusPort = defaults.string(forKey: Key.localStatusPort) ?? "3977"
         localStatusExtensionID = defaults.string(forKey: Key.localStatusExtensionID) ?? ""
-        let savedKey = defaults.string(forKey: Key.localStatusPairingKey) ?? ""
-        if (32...64).contains(savedKey.count) {
-            localStatusPairingKey = savedKey
-        } else {
-            let generatedKey = Self.generatePairingKey()
-            localStatusPairingKey = generatedKey
-            defaults.set(generatedKey, forKey: Key.localStatusPairingKey)
-        }
+        localStatusPairingKey = Self.loadPairingKey(Key.localStatusPairingKey, from: defaults)
+        firefoxContextPairingKey = Self.loadPairingKey(Key.firefoxContextPairingKey, from: defaults)
+        firefoxContextEnabled = defaults.bool(forKey: Key.firefoxContextEnabled)
         let savedButtons = Self.loadDeckButtons(from: defaults)
         savedDeckButtons = savedButtons
         deckButtons = savedButtons
         launchAtLoginEnabled = SMAppService.mainApp.status == .enabled
 
         restart()
+        configureFirefoxContext()
     }
 
     func saveAndRestart() {
@@ -154,6 +161,14 @@ final class CompanionController: ObservableObject {
         deckButtons.append(contentsOf: (firstSlot..<endSlot).map(DeckButtonConfiguration.empty(at:)))
     }
 
+    func deleteDeckPage(at page: Int) -> Bool {
+        guard let remaining = DeckButtonConfiguration.removingPage(page, from: deckButtons) else {
+            return false
+        }
+        deckButtons = remaining
+        return true
+    }
+
     func restoreDefaultDeckButtons() {
         deckButtons = DeckButtonConfiguration.defaults
     }
@@ -170,6 +185,19 @@ final class CompanionController: ObservableObject {
     func sendDeckFrame(type: DeckMessageType, payload: Data) {
         guard protocolV2Ready else { return }
         service?.sendDeckFrame(type: type, payload: payload)
+    }
+
+    func requestContextShortcutAccess() {
+        _ = CGRequestPostEventAccess()
+    }
+
+    private func configureFirefoxContext() {
+        do {
+            try deckContext.configureFirefox(enabled: firefoxContextEnabled,
+                                             pairingKey: firefoxContextPairingKey)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 
     private func currentConfiguration() throws -> CompanionConfiguration {
@@ -191,6 +219,7 @@ final class CompanionController: ObservableObject {
         let newServiceID = UUID()
         serviceID = newServiceID
         service?.stop()
+        deckContext.stop()
         connectionState = .searching
         protocolV2Ready = false
         deckCapabilities = nil
@@ -216,6 +245,7 @@ final class CompanionController: ObservableObject {
             case .connected:
                 syncSavedDeckButtons()
             case .searching, .stopped:
+                deckContext.stop()
                 protocolV2Ready = false
                 deckCapabilities = nil
                 deckConfigurationSyncState = .waiting
@@ -239,9 +269,20 @@ final class CompanionController: ObservableObject {
                 if deckConfigurationSyncState == .waiting {
                     syncSavedDeckButtons()
                 }
+                if let deckCapabilities, deckCapabilities & DeckProtocolV2.contextCapability != 0,
+                   let service {
+                    deckContext.start { [weak service] payload in
+                        service?.sendContextSnapshot(payload)
+                    }
+                }
                 deckReadyHandler?()
             } else if frame.type == .runShellCommand {
                 runShellCommand(from: frame.payload)
+            } else if frame.type == .contextTap {
+                if let deckCapabilities, deckCapabilities & DeckProtocolV2.contextCapability != 0,
+                   !deckContext.handleTap(frame.payload) {
+                    errorMessage = "In Deck Buttons, use Allow Keyboard Shortcuts to give the companion macOS Accessibility access."
+                }
             } else {
                 deckFrameHandler?(frame)
             }
@@ -321,5 +362,14 @@ final class CompanionController: ObservableObject {
         let result = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
         precondition(result == errSecSuccess, "Secure random generation failed")
         return bytes.map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func loadPairingKey(_ preference: String, from defaults: UserDefaults) -> String {
+        if let key = defaults.string(forKey: preference), (32...64).contains(key.count) {
+            return key
+        }
+        let key = generatePairingKey()
+        defaults.set(key, forKey: preference)
+        return key
     }
 }

@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstring>
 
+#include "../actions/MacActions.h"
 #include "../config/DeckConfig.h"
 #include "../core/Hardware.h"
 #include "../services/LiveData.h"
@@ -1249,12 +1250,6 @@ void prepareCurrentPage(const LiveData::Snapshot& state) {
   }
 }
 
-void sendConsumerControl(uint16_t control) {
-  ConsumerControl.press(control);
-  delay(25);
-  ConsumerControl.release();
-}
-
 void processIncomingState(const LiveData::Snapshot& state) {
   if (state.metricsVersion != lastMetricsVersion) {
     lastMetricsVersion = state.metricsVersion;
@@ -1338,13 +1333,13 @@ void handleTouch(int16_t touchX, int16_t touchY) {
   if (currentPage == WidgetPage::VOLUME) {
     switch (control) {
       case 0:
-        sendConsumerControl(CONSUMER_CONTROL_MUTE);
+        MacActions::sendConsumerControl(CONSUMER_CONTROL_MUTE);
         break;
       case 1:
-        sendConsumerControl(CONSUMER_CONTROL_VOLUME_DECREMENT);
+        MacActions::sendConsumerControl(CONSUMER_CONTROL_VOLUME_DECREMENT);
         break;
       case 2:
-        sendConsumerControl(CONSUMER_CONTROL_VOLUME_INCREMENT);
+        MacActions::sendConsumerControl(CONSUMER_CONTROL_VOLUME_INCREMENT);
         break;
     }
   }

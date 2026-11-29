@@ -122,6 +122,10 @@ the running companion, which executes the saved script on macOS. The companion
 resends its saved profile whenever the deck reconnects. Custom applications open
 through Spotlight, and custom websites open in Firefox.
 
+Swipe up from a launcher page for [Context mode](macos-companion/README.md#context-mode).
+The deck shows controls for the focused Mac app, including Firefox media when
+the Firefox add-on is paired.
+
 Weather coordinates are not inferred, stored by the firmware, or committed to
 this repository. The companion automatically reconnects to the first
 `/dev/cu.usbmodem*` device unless a specific path is configured. See

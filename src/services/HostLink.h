@@ -30,6 +30,8 @@ enum class MessageType : uint8_t {
   TELEMETRY = 0x40,
   BUTTON_CONFIGURATION = 0x41,
   RUN_SHELL_COMMAND = 0x42,
+  CONTEXT_SNAPSHOT = 0x43,
+  CONTEXT_TAP = 0x44,
 };
 
 void begin();

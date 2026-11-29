@@ -9,6 +9,7 @@
 #include "../ui/DeckUI.h"
 #include "LiveData.h"
 #include "AgentData.h"
+#include "ContextData.h"
 #include "USVSBData.h"
 #include "VoiceCapture.h"
 #include "../ui/NotificationOverlay.h"
@@ -25,6 +26,7 @@ constexpr uint8_t FRAME_MAGIC_1 = 0x5A;
 constexpr uint8_t FRAME_VERSION = 2;
 constexpr uint8_t SHELL_COMMAND_CAPABILITY = 0x01;
 constexpr uint8_t EXPANDED_PAGES_CAPABILITY = 0x02;
+constexpr uint8_t CONTEXT_CAPABILITY = 0x04;
 constexpr size_t FRAME_HEADER_SIZE = 8;
 constexpr size_t FRAME_CHECKSUM_SIZE = 2;
 constexpr uint16_t MAX_FRAME_PAYLOAD_SIZE = 1024;
@@ -315,7 +317,8 @@ void processFrame() {
   switch (type) {
     case HostLink::MessageType::HELLO: {
       const uint8_t capabilities[] = {
-        FRAME_VERSION, SHELL_COMMAND_CAPABILITY | EXPANDED_PAGES_CAPABILITY
+        FRAME_VERSION,
+        SHELL_COMMAND_CAPABILITY | EXPANDED_PAGES_CAPABILITY | CONTEXT_CAPABILITY
       };
       HostLink::sendFrame(
         HostLink::MessageType::HELLO,
@@ -347,6 +350,9 @@ void processFrame() {
       break;
     case HostLink::MessageType::USVSB_STATUS:
       USVSBData::apply(payload, payloadLength);
+      break;
+    case HostLink::MessageType::CONTEXT_SNAPSHOT:
+      ContextData::apply(payload, payloadLength);
       break;
     default:
       // Messages flowing from the deck to the Mac are not consumed here.

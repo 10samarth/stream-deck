@@ -23,7 +23,7 @@ final class CompanionService: @unchecked Sendable {
     private let eventHandler: EventHandler
     private let link: SerialDeckLink
     private let lock = NSLock()
-    private let deckConfigurationQueue = DispatchQueue(label: "DeckConfiguration")
+    private let deckUpdateQueue = DispatchQueue(label: "DeckUpdates")
     private var tasks: [Task<Void, Never>] = []
     private var localStatusReceiver: LocalStatusReceiver?
     private var inFlightSince: Date?
@@ -91,7 +91,7 @@ final class CompanionService: @unchecked Sendable {
     }
 
     func sendDeckConfiguration(_ lines: [String]) {
-        deckConfigurationQueue.async { [self] in
+        deckUpdateQueue.async { [self] in
             lock.lock()
             guard !tasks.isEmpty else {
                 lock.unlock()
@@ -110,6 +110,15 @@ final class CompanionService: @unchecked Sendable {
     func sendDeckFrame(type: DeckMessageType, payload: Data) {
         Task.detached { [self] in
             _ = link.send(type: type, payload: payload)
+        }
+    }
+
+    func sendContextSnapshot(_ payload: Data) {
+        deckUpdateQueue.async { [self] in
+            lock.withLock {
+                guard !tasks.isEmpty else { return }
+                _ = link.send(type: .contextSnapshot, payload: payload)
+            }
         }
     }
 

@@ -21,6 +21,7 @@ struct ContentView: View {
                 statusCard
                 if selectedSection == .deckButtons {
                     DeckButtonsView()
+                    contextCard
                 } else if selectedSection == .agentHarness {
                     AgentHarnessView()
                 } else {
@@ -187,6 +188,22 @@ struct ContentView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var contextCard: some View {
+        Card(title: "Context mode", systemImage: "rectangle.2.swap") {
+            Text("Swipe up on the deck’s button pages to open Context. Swipe down or sideways to return.")
+                .foregroundStyle(.secondary)
+            Button("Allow Keyboard Shortcuts") { controller.requestContextShortcutAccess() }
+            Toggle("Enable Firefox context add-on", isOn: $controller.firefoxContextEnabled)
+            if controller.firefoxContextEnabled {
+                Text("Paste this pairing key into the Stream Deck Context Firefox add-on.")
+                    .foregroundStyle(.secondary)
+                Text(controller.firefoxContextPairingKey)
+                    .font(.system(.caption, design: .monospaced))
+                    .textSelection(.enabled)
+            }
         }
     }
 
