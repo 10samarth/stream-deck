@@ -1,4 +1,5 @@
 #include "DashboardApp.h"
+#include "USVSBPage.h"
 
 #include <Adafruit_ILI9341.h>
 #include <USBHIDConsumerControl.h>
@@ -80,6 +81,7 @@ enum class WidgetPage : uint8_t {
   SYSTEM,
   VOLUME,
   WEATHER,
+  USVSB,
   COUNT
 };
 
@@ -134,6 +136,7 @@ uint16_t pageBackground(WidgetPage page) {
     case WidgetPage::SYSTEM: return SYSTEM_BG;
     case WidgetPage::VOLUME: return VOLUME_BG;
     case WidgetPage::WEATHER: return WEATHER_BG;
+    case WidgetPage::USVSB: return BG;
     case WidgetPage::COUNT: break;
   }
   return BG;
@@ -1216,7 +1219,9 @@ void drawWeatherPage(const LiveData::Snapshot& state, uint32_t now) {
 }
 
 void prepareCurrentPage(const LiveData::Snapshot& state) {
-  drawPageShell();
+  if (currentPage != WidgetPage::USVSB) {
+    drawPageShell();
+  }
   clockNeedsStaticDraw = currentPage == WidgetPage::CLOCK;
   systemNeedsStaticDraw = currentPage == WidgetPage::SYSTEM;
   volumeNeedsStaticDraw = currentPage == WidgetPage::VOLUME;
@@ -1235,6 +1240,9 @@ void prepareCurrentPage(const LiveData::Snapshot& state) {
       break;
     case WidgetPage::WEATHER:
       drawWeatherPage(state, now);
+      break;
+    case WidgetPage::USVSB:
+      USVSBPage::redraw(state);
       break;
     case WidgetPage::COUNT:
       break;
@@ -1387,6 +1395,9 @@ void update() {
       break;
     case WidgetPage::WEATHER:
       drawWeatherPage(weatherState, now);
+      break;
+    case WidgetPage::USVSB:
+      USVSBPage::update(state);
       break;
     case WidgetPage::COUNT:
       break;

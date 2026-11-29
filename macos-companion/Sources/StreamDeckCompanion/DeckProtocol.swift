@@ -21,6 +21,7 @@ enum DeckMessageType: UInt8, Sendable {
     case notification = 0x33
     case voiceResult = 0x34
     case usageSnapshot = 0x37
+    case usvsbStatus = 0x38
 
     case telemetry = 0x40
     case buttonConfiguration = 0x41

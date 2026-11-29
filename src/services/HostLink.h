@@ -25,6 +25,7 @@ enum class MessageType : uint8_t {
   NOTIFICATION = 0x33,
   VOICE_RESULT = 0x34,
   USAGE_SNAPSHOT = 0x37,
+  USVSB_STATUS = 0x38,
 
   TELEMETRY = 0x40,
   BUTTON_CONFIGURATION = 0x41,

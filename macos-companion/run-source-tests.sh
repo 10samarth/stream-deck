@@ -25,3 +25,10 @@ swiftc -parse-as-library \
     "$SCRIPT_DIR/SourceTests/AutomationSourceTests.swift" \
     -o "$BUILD_DIR/automation-tests"
 "$BUILD_DIR/automation-tests"
+
+swiftc -parse-as-library \
+    "$SCRIPT_DIR/Sources/StreamDeckCompanion/USVSBStatus.swift" \
+    "$SCRIPT_DIR/Sources/StreamDeckCompanion/LocalStatusReceiver.swift" \
+    "$SCRIPT_DIR/SourceTests/USVSBSourceTests.swift" \
+    -o "$BUILD_DIR/usvsb-tests"
+"$BUILD_DIR/usvsb-tests"

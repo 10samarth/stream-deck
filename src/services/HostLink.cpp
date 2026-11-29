@@ -9,6 +9,7 @@
 #include "../ui/DeckUI.h"
 #include "LiveData.h"
 #include "AgentData.h"
+#include "USVSBData.h"
 #include "VoiceCapture.h"
 #include "../ui/NotificationOverlay.h"
 
@@ -333,6 +334,9 @@ void processFrame() {
       break;
     case HostLink::MessageType::USAGE_SNAPSHOT:
       AgentData::applyUsageSnapshot(payload, payloadLength);
+      break;
+    case HostLink::MessageType::USVSB_STATUS:
+      USVSBData::apply(payload, payloadLength);
       break;
     default:
       // Messages flowing from the deck to the Mac are not consumed here.

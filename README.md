@@ -77,13 +77,15 @@ action repeatedly. Swipe left for the next page or right for the previous page;
 the pages wrap in both directions.
 
 The Dashboard button is on the fourth page beside Settings. The dashboard uses
-four dedicated full-screen widget pages instead of fitting every value onto one
+five dedicated full-screen widget pages instead of fitting every value onto one
 screen. Swipe horizontally between:
 
 - a digital LCD clock with day, date, battery, and temperature status
 - animated CPU and RAM gauges with a scrolling history graph
 - an animated macOS output-volume dial with mute and volume controls
 - an animated weather illustration and current conditions
+- a USVSB status page with the next check, active stage, booking state, attention,
+  and snapshot age
 
 Swipe down on any widget page to return to the deck. Animations are non-blocking
 and redraw only the regions that change. The clock shows unavailable markers

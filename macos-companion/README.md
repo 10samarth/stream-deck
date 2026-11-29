@@ -8,6 +8,7 @@ data to the ESP32-S3 deck over its composite USB serial connection. It provides:
 - default output-device volume and mute state
 - Mac battery percentage
 - current weather from Open-Meteo when coordinates are enabled
+- optional, read-only USVSB status from a paired local Chrome extension
 
 The app has a native settings window, remembers its configuration, reconnects
 automatically after the deck is unplugged or reset, and can open at login. It
@@ -135,6 +136,29 @@ reset handshake is intentionally disabled. Use the physical BOOT/reset sequence
 above for every firmware upload.
 
 The application has no third-party Swift package dependencies.
+
+## USVSB local status display
+
+The companion's receiver is off by default. In **Connection & Data**, enable
+**Accept status from the Chrome extension**, enter the installed extension's
+32-character ID, choose a loopback port (default `3977`), and click **Save &
+Restart Connection**. Copy the generated pairing key into the extension's
+**Local status display** setting and set its origin to
+`http://127.0.0.1:3977` (or your chosen port). Regenerating the key requires
+saving again and updating the extension.
+
+The receiver binds only to `127.0.0.1`. It accepts authenticated JSON at
+`POST /api/bookmyslot/status`, validates the documented version 1 snapshot,
+and permits CORS only from the configured extension origin. The pairing key
+stays in local preferences and is never sent to the deck. The deck receives a
+compact status message over USB. It shows **STATUS STALE** after 120 seconds
+without a fresh capture and suppresses any old Rapid Check claim.
+Each accepted observer snapshot sends one USB status message; the companion
+does not resend it on a timer.
+
+The status page is the fifth dashboard page; swipe left from Weather. Swipe
+down to return to the main deck. The extension must be installed and enabled
+separately; this repository contains the Mac receiver and deck display.
 
 ## Agent Harness
 

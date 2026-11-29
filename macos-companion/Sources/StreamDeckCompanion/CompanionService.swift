@@ -10,6 +10,7 @@ enum CompanionEvent: Sendable {
     case connectionChanged(DeckConnectionState)
     case telemetrySent(Date)
     case weatherFailed(String)
+    case localStatusFailed(String)
     case deckConfigurationSent(Date)
     case deckConfigurationFailed
     case deckFrameReceived(DeckFrame)
@@ -23,6 +24,8 @@ final class CompanionService: @unchecked Sendable {
     private let link: SerialDeckLink
     private let lock = NSLock()
     private var tasks: [Task<Void, Never>] = []
+    private var localStatusReceiver: LocalStatusReceiver?
+    private var inFlightSince: Date?
 
     init(
         configuration: CompanionConfiguration,
@@ -52,6 +55,21 @@ final class CompanionService: @unchecked Sendable {
             Task.detached { [self] in await runBattery() },
             Task.detached { [self] in await runWeather() }
         ]
+        if configuration.localStatusEnabled {
+            let receiver = LocalStatusReceiver(
+                port: configuration.localStatusPort,
+                extensionID: configuration.localStatusExtensionID,
+                pairingKey: configuration.localStatusPairingKey
+            ) { [weak self] snapshot in
+                self?.receiveLocalStatus(snapshot)
+            }
+            do {
+                try receiver.start()
+                localStatusReceiver = receiver
+            } catch {
+                eventHandler(.localStatusFailed(error.localizedDescription))
+            }
+        }
         link.startReceiving()
         lock.unlock()
     }
@@ -60,9 +78,12 @@ final class CompanionService: @unchecked Sendable {
         lock.lock()
         let runningTasks = tasks
         tasks.removeAll()
+        let receiver = localStatusReceiver
+        localStatusReceiver = nil
         lock.unlock()
 
         runningTasks.forEach { $0.cancel() }
+        receiver?.stop()
         link.stopReceiving()
         link.disconnect()
         eventHandler(.connectionChanged(.stopped))
@@ -83,6 +104,20 @@ final class CompanionService: @unchecked Sendable {
         Task.detached { [self] in
             _ = link.send(type: type, payload: payload)
         }
+    }
+
+    private func receiveLocalStatus(_ snapshot: USVSBStatus) {
+        let now = Date()
+        lock.lock()
+        if snapshot.activeCheck.inFlight {
+            if inFlightSince == nil { inFlightSince = now }
+        } else {
+            inFlightSince = nil
+        }
+        let since = inFlightSince
+        lock.unlock()
+        _ = link.send(type: .usvsbStatus,
+                      payload: USVSBStatusPayload.encode(snapshot, now: now, inFlightSince: since))
     }
 
     private func runTelemetry() async {

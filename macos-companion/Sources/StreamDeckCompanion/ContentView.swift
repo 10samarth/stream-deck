@@ -26,6 +26,7 @@ struct ContentView: View {
                 } else {
                     connectionCard
                     weatherCard
+                    localStatusCard
                     optionsCard
                     footer
                 }
@@ -154,6 +155,35 @@ struct ContentView: View {
                 )
             )
             Text("The companion uses no Accessibility permission and reconnects automatically when the deck is unplugged or reset.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var localStatusCard: some View {
+        Card(title: "USVSB local status display", systemImage: "dot.radiowaves.left.and.right") {
+            Toggle("Accept status from the Chrome extension", isOn: $controller.localStatusEnabled)
+            HStack {
+                Text("Loopback port").frame(width: 100, alignment: .leading)
+                TextField("3977", text: $controller.localStatusPort)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 100)
+            }
+            HStack {
+                Text("Extension ID").frame(width: 100, alignment: .leading)
+                TextField("32-character Chrome extension ID", text: $controller.localStatusExtensionID)
+                    .textFieldStyle(.roundedBorder)
+            }
+            HStack(alignment: .top) {
+                Text("Pairing key").frame(width: 100, alignment: .leading)
+                Text(controller.localStatusPairingKey)
+                    .font(.system(.caption, design: .monospaced))
+                    .textSelection(.enabled)
+                Spacer()
+                Button("Regenerate") { controller.regenerateLocalStatusKey() }
+            }
+            Text("In the extension, enable Local status display and enter http://127.0.0.1:\(controller.localStatusPort) with this key. The path is /api/bookmyslot/status. Save to apply changes.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

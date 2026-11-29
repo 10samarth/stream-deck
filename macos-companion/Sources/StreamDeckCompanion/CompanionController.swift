@@ -1,6 +1,7 @@
 import Combine
 import Foundation
 import ServiceManagement
+import Security
 
 enum DeckConfigurationSyncState: Equatable {
     case waiting
@@ -18,6 +19,10 @@ final class CompanionController: ObservableObject {
         static let longitude = "longitude"
         static let temperatureUnit = "temperatureUnit"
         static let deckButtons = "deckButtons"
+        static let localStatusEnabled = "localStatusEnabled"
+        static let localStatusPort = "localStatusPort"
+        static let localStatusExtensionID = "localStatusExtensionID"
+        static let localStatusPairingKey = "localStatusPairingKey"
     }
 
     @Published var automaticPort: Bool
@@ -26,6 +31,10 @@ final class CompanionController: ObservableObject {
     @Published var latitude: String
     @Published var longitude: String
     @Published var temperatureUnit: TemperatureUnit
+    @Published var localStatusEnabled: Bool
+    @Published var localStatusPort: String
+    @Published var localStatusExtensionID: String
+    @Published private(set) var localStatusPairingKey: String
     @Published var deckButtons: [DeckButtonConfiguration]
     @Published private(set) var connectionState = DeckConnectionState.searching
     @Published private(set) var lastTelemetryDate: Date?
@@ -56,6 +65,17 @@ final class CompanionController: ObservableObject {
         temperatureUnit = TemperatureUnit(
             rawValue: defaults.string(forKey: Key.temperatureUnit) ?? ""
         ) ?? .celsius
+        localStatusEnabled = defaults.bool(forKey: Key.localStatusEnabled)
+        localStatusPort = defaults.string(forKey: Key.localStatusPort) ?? "3977"
+        localStatusExtensionID = defaults.string(forKey: Key.localStatusExtensionID) ?? ""
+        let savedKey = defaults.string(forKey: Key.localStatusPairingKey) ?? ""
+        if (32...64).contains(savedKey.count) {
+            localStatusPairingKey = savedKey
+        } else {
+            let generatedKey = Self.generatePairingKey()
+            localStatusPairingKey = generatedKey
+            defaults.set(generatedKey, forKey: Key.localStatusPairingKey)
+        }
         deckButtons = Self.loadDeckButtons(from: defaults)
         launchAtLoginEnabled = SMAppService.mainApp.status == .enabled
 
@@ -71,6 +91,10 @@ final class CompanionController: ObservableObject {
             defaults.set(latitude, forKey: Key.latitude)
             defaults.set(longitude, forKey: Key.longitude)
             defaults.set(temperatureUnit.rawValue, forKey: Key.temperatureUnit)
+            defaults.set(localStatusEnabled, forKey: Key.localStatusEnabled)
+            defaults.set(localStatusPort, forKey: Key.localStatusPort)
+            defaults.set(localStatusExtensionID, forKey: Key.localStatusExtensionID)
+            defaults.set(localStatusPairingKey, forKey: Key.localStatusPairingKey)
             errorMessage = nil
             start(configuration: configuration)
         } catch {
@@ -124,6 +148,11 @@ final class CompanionController: ObservableObject {
         errorMessage = nil
     }
 
+    func regenerateLocalStatusKey() {
+        localStatusPairingKey = Self.generatePairingKey()
+        defaults.set(localStatusPairingKey, forKey: Key.localStatusPairingKey)
+    }
+
     func sendDeckFrame(type: DeckMessageType, payload: Data) {
         guard protocolV2Ready else { return }
         service?.sendDeckFrame(type: type, payload: payload)
@@ -136,7 +165,11 @@ final class CompanionController: ObservableObject {
             weatherEnabled: weatherEnabled,
             latitude: latitude,
             longitude: longitude,
-            temperatureUnit: temperatureUnit
+            temperatureUnit: temperatureUnit,
+            localStatusEnabled: localStatusEnabled,
+            localStatusPort: localStatusPort,
+            localStatusExtensionID: localStatusExtensionID,
+            localStatusPairingKey: localStatusPairingKey
         )
     }
 
@@ -177,6 +210,8 @@ final class CompanionController: ObservableObject {
             lastTelemetryDate = date
         case .weatherFailed(let message):
             errorMessage = "Weather update failed: \(message)"
+        case .localStatusFailed(let message):
+            errorMessage = "Local status display: \(message)"
         case .deckConfigurationSent(let date):
             deckConfigurationSyncState = .synced(date)
         case .deckConfigurationFailed:
@@ -229,5 +264,12 @@ final class CompanionController: ObservableObject {
             return DeckButtonConfiguration.defaults
         }
         return buttons
+    }
+
+    private static func generatePairingKey() -> String {
+        var bytes = [UInt8](repeating: 0, count: 32)
+        let result = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        precondition(result == errSecSuccess, "Secure random generation failed")
+        return bytes.map { String(format: "%02x", $0) }.joined()
     }
 }
